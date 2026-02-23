@@ -1,0 +1,5 @@
+{
+  "name": "LyricSync AI",
+  "description": "Convert MP3 audio files into synchronized LRC lyric files automatically using Gemini AI.",
+  "requestFramePermissions": []
+}

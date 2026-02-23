@@ -1,0 +1,18 @@
+export {
+    CloudUpload as UploadCloudIcon,
+    Music as MusicIcon,
+    Sparkles as SparklesIcon,
+    Download as DownloadIcon,
+    Check as CheckIcon,
+    Copy as CopyIcon,
+    AlertCircle as AlertCircleIcon,
+    Wand2 as Wand2Icon,
+    Globe as GlobeIcon,
+    Languages as LanguagesIcon,
+    Play as PlayIcon,
+    Loader2 as Loader2Icon,
+    Trash2 as Trash2Icon,
+    FileText as FileTextIcon,
+    CheckCircle as CheckCircleIcon,
+    AlertTriangle as AlertTriangleIcon,
+} from 'lucide-react';

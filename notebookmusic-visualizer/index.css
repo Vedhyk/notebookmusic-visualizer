@@ -1,0 +1,114 @@
+@import url('https://fonts.googleapis.com/css2?family=Orbitron:wght@400;500;700;900&family=Rajdhani:wght@300;400;500;600;700&display=swap');
+
+/* Base Styles & Typography */
+body {
+    margin: 0;
+    overflow: hidden;
+    background-color: #0f0e17;
+    color: #fff;
+    font-family: 'Rajdhani', sans-serif;
+}
+
+h1,
+h2,
+h3,
+h4,
+h5,
+h6 {
+    font-family: 'Orbitron', sans-serif;
+}
+
+/* Custom Scrollbar */
+.custom-scrollbar::-webkit-scrollbar {
+    width: 6px;
+}
+
+.custom-scrollbar::-webkit-scrollbar-track {
+    background: transparent;
+}
+
+.custom-scrollbar::-webkit-scrollbar-thumb {
+    background: #2a2638;
+    border-radius: 10px;
+}
+
+.custom-scrollbar::-webkit-scrollbar-thumb:hover {
+    background: #c026d3;
+    /* Fuchsia */
+    box-shadow: 0 0 10px #c026d3;
+}
+
+/* Neon Glow Utilities */
+.neon-glow-cyan {
+    box-shadow: 0 0 10px rgba(8, 145, 178, 0.5), 0 0 20px rgba(8, 145, 178, 0.3);
+}
+
+.neon-glow-fuchsia {
+    box-shadow: 0 0 10px rgba(192, 38, 211, 0.5), 0 0 20px rgba(192, 38, 211, 0.3);
+}
+
+.neon-text-cyan {
+    text-shadow: 0 0 5px #0891b2, 0 0 10px #0891b2;
+}
+
+.neon-text-fuchsia {
+    text-shadow: 0 0 5px #c026d3, 0 0 10px #c026d3;
+}
+
+/* Animations */
+@keyframes shimmer {
+    100% {
+        transform: translateX(100%);
+    }
+}
+
+.animate-shimmer {
+    animation: shimmer 2s infinite;
+}
+
+@keyframes pulse-glow {
+
+    0%,
+    100% {
+        box-shadow: 0 0 15px rgba(192, 38, 211, 0.4);
+    }
+
+    50% {
+        box-shadow: 0 0 25px rgba(192, 38, 211, 0.8), 0 0 35px rgba(192, 38, 211, 0.6);
+    }
+}
+
+.animate-pulse-glow {
+    animation: pulse-glow 2s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+}
+
+/* Inputs customization */
+input[type="range"] {
+    -webkit-appearance: none;
+    appearance: none;
+    background: transparent;
+}
+
+input[type="range"]::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    height: 12px;
+    width: 12px;
+    border-radius: 50%;
+    background: #c026d3;
+    /* Fuchsia */
+    cursor: pointer;
+    box-shadow: 0 0 10px #c026d3;
+    transition: transform 0.1s;
+}
+
+input[type="range"]::-webkit-slider-thumb:hover {
+    transform: scale(1.2);
+}
+
+input[type="range"]::-webkit-slider-runnable-track {
+    width: 100%;
+    height: 4px;
+    cursor: pointer;
+    background: #2a2638;
+    border-radius: 2px;
+}
