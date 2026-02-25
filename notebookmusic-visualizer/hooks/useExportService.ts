@@ -8,7 +8,7 @@ export interface UseExportServiceProps {
     settings: AppState;
     setSettings: React.Dispatch<React.SetStateAction<AppState>>;
     canvasRef: MutableRefObject<HTMLCanvasElement | null>;
-    destStream: MediaStreamAudioDestinationNode | null;
+    destStream: MediaStream | null;
     audioCtx: AudioContext | null;
     audioBuffer: AudioBuffer | null;
     seek: (time: number) => void;

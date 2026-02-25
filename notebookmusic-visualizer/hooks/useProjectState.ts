@@ -109,7 +109,7 @@ export function useProjectState() {
             const ext = file.name.split('.').pop()?.toLowerCase();
             if (ext !== 'lrc' && ext !== 'txt') {
                 alert("Please select a .lrc or .txt file");
-                return prev; // Or show error to user differently
+                return prev;
             }
 
             newPlaylist[index] = {
@@ -117,12 +117,51 @@ export function useProjectState() {
                 lyricFile: file
             };
 
-            // If this is the current track, load the lyrics immediately
             if (index === prev.currentTrackIndex) {
                 handleLrcLoadFn(file);
             }
 
             return { ...prev, playlist: newPlaylist };
+        });
+    }, []);
+
+    const removeTrack = useCallback((index: number) => {
+        setSettings(prev => {
+            const newPlaylist = prev.playlist.filter((_, i) => i !== index);
+            let nextIndex = prev.currentTrackIndex;
+            if (index === prev.currentTrackIndex) {
+                nextIndex = -1; // Reset if playing track removed
+            } else if (index < prev.currentTrackIndex) {
+                nextIndex -= 1;
+            }
+            return {
+                ...prev,
+                playlist: newPlaylist,
+                currentTrackIndex: nextIndex
+            };
+        });
+    }, []);
+
+    const reorderPlaylist = useCallback((fromIndex: number, toIndex: number) => {
+        setSettings(prev => {
+            const newPlaylist = [...prev.playlist];
+            const [moved] = newPlaylist.splice(fromIndex, 1);
+            newPlaylist.splice(toIndex, 0, moved);
+
+            let nextIndex = prev.currentTrackIndex;
+            if (fromIndex === prev.currentTrackIndex) {
+                nextIndex = toIndex;
+            } else if (fromIndex < prev.currentTrackIndex && toIndex >= prev.currentTrackIndex) {
+                nextIndex -= 1;
+            } else if (fromIndex > prev.currentTrackIndex && toIndex <= prev.currentTrackIndex) {
+                nextIndex += 1;
+            }
+
+            return {
+                ...prev,
+                playlist: newPlaylist,
+                currentTrackIndex: nextIndex
+            };
         });
     }, []);
 
@@ -136,6 +175,6 @@ export function useProjectState() {
         logoImage, setLogoImage,
         lyrics, setLyrics,
         applyPreset, savePreset, loadCustomPreset, deletePreset,
-        handlePlaylistLoad, attachLrcToTrack
+        handlePlaylistLoad, attachLrcToTrack, removeTrack, reorderPlaylist
     };
 }

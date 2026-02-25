@@ -1,5 +1,5 @@
 import React from 'react';
-import { EyeIcon } from './ui/Icons.tsx';
+import { Eye, Download, ShieldCheck } from 'lucide-react';
 import { Button } from './ui/UIComponents';
 
 interface AppHeaderProps {
@@ -20,21 +20,26 @@ export function AppHeader({
     onExportClick
 }: AppHeaderProps) {
     return (
-        <header className={`h-14 border-b flex items-center justify-between px-5 z-30 shrink-0 transition-colors ${transparentMode ? 'bg-black/60 border-transparent backdrop-blur-sm' : 'bg-[#13111c] border-[#2a2638]'}`}>
-            <div className="flex items-center gap-3 select-none">
+        <header className={`h-14 border-b flex items-center justify-between px-5 z-30 shrink-0 transition-all duration-500 ${transparentMode ? 'bg-black/60 border-transparent backdrop-blur-md' : 'bg-[var(--bg-surface)] border-white/5 shadow-lg'}`}>
+            <div className="flex items-center gap-4 select-none">
                 <button
                     onClick={toggleTransparentMode}
-                    className={`p-1.5 rounded transition-colors mr-2 ${transparentMode ? 'bg-fuchsia-600 text-white shadow-[0_0_15px_rgba(192,38,211,0.5)]' : 'text-neutral-500 hover:text-white hover:bg-[#2a2638]'}`}
+                    className={`p-2 rounded-xl transition-all duration-300 transform hover:scale-110 active:scale-90 ${transparentMode ? 'bg-fuchsia-600 text-white shadow-lg shadow-fuchsia-600/40' : 'text-neutral-500 hover:text-white hover:bg-white/5'}`}
                     title="Toggle Transparent UI"
                 >
-                    <EyeIcon />
+                    <Eye className="w-5 h-5" />
                 </button>
-                <div className="w-8 h-8 bg-gradient-to-br from-fuchsia-600 to-cyan-600 rounded-lg flex items-center justify-center font-black text-lg shadow-lg shadow-fuchsia-900/40 border border-white/10">
-                    N
-                </div>
-                <div className="flex flex-col justify-center">
-                    <h1 className="text-base font-black tracking-tight text-transparent bg-clip-text bg-gradient-to-r from-white to-neutral-400 leading-none" style={{ fontFamily: "'Orbitron', sans-serif" }}>NOTEBOOK</h1>
-                    <span className="text-[9px] tracking-[0.3em] text-cyan-400 font-bold uppercase">MUSIC VISUALIZER</span>
+
+                <div className="flex items-center gap-3">
+                    <div className="w-9 h-9 bg-gradient-to-br from-fuchsia-600 to-cyan-600 rounded-xl flex items-center justify-center font-black text-lg shadow-xl shadow-fuchsia-900/30 border border-white/20 transform -rotate-3 hover:rotate-0 transition-transform cursor-default">
+                        N
+                    </div>
+                    <div className="flex flex-col justify-center">
+                        <h1 className="text-sm font-black tracking-[0.1em] text-white leading-none uppercase" style={{ fontFamily: "'Orbitron', sans-serif" }}>
+                            Notebook <span className="text-fuchsia-500">Music</span>
+                        </h1>
+                        <span className="text-[8px] tracking-[0.4em] text-neutral-500 font-bold uppercase mt-1">Advanced Visualizer</span>
+                    </div>
                 </div>
             </div>
 
@@ -43,12 +48,22 @@ export function AppHeader({
                     onClick={onExportClick}
                     variant="primary"
                     disabled={isRendering || !hasDuration}
-                    className="!w-auto px-6 py-2.5 !rounded-full !text-xs !font-black uppercase tracking-widest shadow-[0_0_20px_rgba(192,38,211,0.4)] hover:shadow-[0_0_30px_rgba(192,38,211,0.6)] border border-fuchsia-400/30 overflow-hidden relative group"
+                    className="!w-auto px-6 py-2.5 !rounded-full !text-[10px] !font-black uppercase tracking-[0.2em] shadow-xl shadow-fuchsia-900/20 hover:shadow-fuchsia-600/30 border border-fuchsia-400/20 overflow-hidden relative group transition-all"
                 >
                     <div className="absolute inset-0 bg-gradient-to-r from-transparent via-white/20 to-transparent -translate-x-full group-hover:animate-[shimmer_1.5s_infinite]"></div>
-                    <span className="relative z-10">
-                        {isRendering ? 'Processing...' : `Export Video (${renderMode === 'offline' ? 'Offline' : 'Realtime'})`}
-                    </span>
+                    <div className="relative z-10 flex items-center gap-2">
+                        {isRendering ? (
+                            <div className="flex items-center gap-2">
+                                <div className="w-3 h-3 border-2 border-white/30 border-t-white rounded-full animate-spin"></div>
+                                Rendering...
+                            </div>
+                        ) : (
+                            <>
+                                <Download className="w-3.5 h-3.5" />
+                                <span>Export ({renderMode})</span>
+                            </>
+                        )}
+                    </div>
                 </Button>
             </div>
         </header>

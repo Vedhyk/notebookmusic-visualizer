@@ -54,7 +54,7 @@ export default function App() {
         logoImage, setLogoImage,
         lyrics, setLyrics,
         applyPreset, savePreset, loadCustomPreset, deletePreset,
-        handlePlaylistLoad, attachLrcToTrack
+        handlePlaylistLoad, attachLrcToTrack, removeTrack, reorderPlaylist
     } = useProjectState();
 
     // Keep refs bridging audio to export component
@@ -86,7 +86,7 @@ export default function App() {
         settings,
         setSettings,
         canvasRef,
-        destStream: destStream as MediaStreamAudioDestinationNode | null,
+        destStream: destStream as MediaStream | null,
         audioCtx: audioCtx as AudioContext | null,
         audioBuffer,
         seek,
@@ -363,26 +363,63 @@ export default function App() {
                         />
 
                         <div className="flex-1 flex flex-col relative overflow-hidden bg-[radial-gradient(ellipse_at_center,_var(--tw-gradient-stops))] from-fuchsia-900/10 via-[#0f0e17] to-black">
-                            <div className="flex-1 relative flex items-center justify-center mt-2 mb-1 mx-4 z-10 perspective-1000">
-                                <div className={`absolute inset-0 transition-opacity duration-300 pointer-events-none rounded-xl border ${settings.transparentMode ? 'opacity-0' : 'opacity-100 border-fuchsia-500/10 shadow-[inset_0_0_100px_rgba(192,38,211,0.05)]'}`}></div>
+                            <div className="flex-1 relative flex items-center justify-center mt-4 mb-2 mx-6 z-10 perspective-2000">
+                                <div className={`absolute -inset-1 transition-opacity duration-500 pointer-events-none rounded-2xl border-2 ${settings.transparentMode ? 'opacity-0' : 'opacity-100 border-white/5 bg-gradient-to-br from-white/5 to-transparent'}`}></div>
+                                <div className={`absolute inset-0 transition-opacity duration-500 pointer-events-none rounded-xl border ${settings.transparentMode ? 'opacity-0' : 'opacity-100 border-fuchsia-500/20 shadow-[0_0_80px_rgba(192,38,211,0.1),inset_0_0_100px_rgba(0,0,0,0.5)]'}`}></div>
 
-                                <VisualizerCanvas
-                                    settings={settings}
-                                    analyser={analyser}
-                                    audioCtx={audioCtx}
-                                    bgImage={bgImage}
-                                    bgMediaType={bgMediaType}
-                                    bgVideoRef={bgVideoRef}
-                                    logoImage={logoImage}
-                                    lyrics={lyrics}
-                                    preciseTime={getPreciseTime()}
-                                    currentTrack={currentTrack}
-                                    onCanvasReady={(ref) => (canvasRef as React.MutableRefObject<HTMLCanvasElement>).current = ref}
-                                />
+                                <div className="w-full h-full relative z-10 rounded-lg overflow-hidden shadow-2xl shadow-black transform transition-transform duration-700 hover:scale-[1.01]">
+                                    <VisualizerCanvas
+                                        settings={settings}
+                                        analyser={analyser}
+                                        audioCtx={audioCtx}
+                                        bgImage={bgImage}
+                                        logoImage={logoImage}
+                                        lyrics={lyrics}
+                                        currentTime={getPreciseTime()}
+                                        duration={duration}
+                                        isPlaying={isPlaying}
+                                        onCanvasReady={(ref) => (canvasRef as React.MutableRefObject<HTMLCanvasElement>).current = ref}
+                                    />
+                                </div>
 
                                 {settings.showTracklist && settings.playlist.length > 0 && settings.inputType === 'file' && (
                                     <div className="absolute top-4 right-4 max-w-[30%] z-20 pointer-events-none">
-                                        <PlaylistView settings={settings} />
+                                        <PlaylistView
+                                            tracks={settings.playlist}
+                                            currentIndex={settings.currentTrackIndex}
+                                            onPlayTrack={playTrack}
+                                            onRemoveTrack={removeTrack}
+                                            onReorderPlaylist={reorderPlaylist}
+                                            onAttachLyrics={(index, file) => attachLrcToTrack(index, file, (f) => {
+                                                const reader = new FileReader();
+                                                reader.onload = (e) => {
+                                                    let text = e.target?.result as string;
+                                                    text = text.replace(/^\uFEFF/, '');
+                                                    const lines = text.split(/\r?\n/);
+                                                    const parsed: any[] = [];
+                                                    lines.forEach(line => {
+                                                        const trimmed = line.trim();
+                                                        if (!trimmed) return;
+                                                        const lineTimeRegex = /\[\s*(\d+)\s*:\s*(\d+)(?:\s*[\.:,]\s*(\d+))?\s*\]/;
+                                                        const lineMatch = lineTimeRegex.exec(trimmed);
+                                                        if (lineMatch) {
+                                                            const min = parseInt(lineMatch[1]);
+                                                            const sec = parseInt(lineMatch[2]);
+                                                            const ms = parseFloat('0.' + (lineMatch[3] || '0'));
+                                                            const startTime = min * 60 + sec + ms;
+                                                            let cleanLine = trimmed.slice(lineMatch.index + lineMatch[0].length);
+                                                            parsed.push({ time: startTime, text: cleanLine.trim() });
+                                                        }
+                                                    });
+                                                    setLyrics(parsed);
+                                                };
+                                                reader.readAsText(f);
+                                            })}
+                                            opacity={settings.playlistOpacity}
+                                            blur={settings.playlistBlur}
+                                            fontSize={settings.playlistFontSize}
+                                            fontFamily={settings.playlistFontFamily}
+                                        />
                                     </div>
                                 )}
                             </div>
