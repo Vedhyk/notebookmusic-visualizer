@@ -40,7 +40,10 @@ self.onmessage = async (e: MessageEvent) => {
             const sampleRate = payload.sampleRate;
             const audioChannels = payload.audioChannels; // Pass 1 or 2
 
-            await encoder.start(currentSettings.videoSettings!);
+            // Get the fileStream passed from the main thread
+            const fileStream = payload.fileStream;
+
+            await encoder.start(currentSettings.videoSettings!, fileStream);
             // WebCodecsEncoder's start() configures video and audio. 
             // Wait, we need to handle audio encoding. If we pass audioBuffer to worker, we can encode it.
             // But we can't pass AudioBuffer. We must pass raw PCM Float32Array to encode audio!
@@ -94,8 +97,8 @@ self.onmessage = async (e: MessageEvent) => {
 
         else if (type === 'FINISH') {
             if (!encoder) return;
-            const blob = await encoder.finish();
-            self.postMessage({ type: 'DONE', blob });
+            await encoder.finish();
+            self.postMessage({ type: 'DONE' });
 
             if (bgImageBitmap) bgImageBitmap.close();
             if (logoImageBitmap) logoImageBitmap.close();

@@ -24,7 +24,7 @@ export const LyricsSyncTab: React.FC<LyricsSyncTabProps> = ({ onApplyLyrics }) =
 
     const handleFilesSelect = useCallback((files: File[]) => {
         const newItems: BatchItem[] = files.map(file => ({
-            id: crypto.randomUUID(),
+            id: typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : Math.random().toString(36).substring(2) + Date.now().toString(36),
             file,
             status: 'pending' as BatchItemStatus
         }));

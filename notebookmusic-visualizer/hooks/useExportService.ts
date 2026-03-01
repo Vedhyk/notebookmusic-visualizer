@@ -249,10 +249,35 @@ export function useExportService({
                 } catch (e) { console.warn("Could not create logo bitmap for worker", e); }
             }
 
-            // 3. Prepare OffscreenCanvas
+            // 3. Ask user where to save the file before we start!
+            let fileHandle: FileSystemFileHandle;
+            let fileStream: FileSystemWritableFileStream;
+
+            try {
+                // @ts-ignore - TS might not know about showSaveFilePicker yet depending on lib config
+                fileHandle = await window.showSaveFilePicker({
+                    suggestedName: `notebookmusic_export_${Date.now()}.mp4`,
+                    types: [{
+                        description: 'MP4 Video',
+                        accept: { 'video/mp4': ['.mp4'] },
+                    }],
+                });
+
+                // Create a writable stream to the user's hard drive
+                fileStream = await fileHandle.createWritable();
+            } catch (e) {
+                // User cancelled the save dialog or browser doesn't support it
+                console.log("User cancelled save or FileSystem API not supported", e);
+                setOfflineRenderProgress(null);
+                setIsRendering(false);
+                await resume();
+                return;
+            }
+
+            // 4. Prepare OffscreenCanvas
             const offscreen = new OffscreenCanvas(width, height);
 
-            // 4. Send INIT
+            // 5. Send INIT
             worker.postMessage({
                 type: 'INIT',
                 payload: {
@@ -265,9 +290,11 @@ export function useExportService({
                     bgImageBitmap: bgBitmap,
                     logoImageBitmap: logoBitmap,
                     sampleRate: audioBuffer.sampleRate,
-                    audioChannels: audioBuffer.numberOfChannels
+                    audioChannels: audioBuffer.numberOfChannels,
+                    fileStream // Pass the stream directly to the worker!
                 }
-            }, [offscreen]);
+            }, [offscreen]); // We don't need to add fileStream to transferable array in Chrome 105+
+
 
             await new Promise<void>((resolve, reject) => {
                 const handler = (e: MessageEvent) => {
@@ -331,21 +358,24 @@ export function useExportService({
                         });
                     }
                 } else if (e.data.type === 'DONE') {
-                    const blob = e.data.blob;
-                    const url = URL.createObjectURL(blob);
-
-                    const a = document.createElement('a');
-                    a.href = url;
-                    a.download = `viz_worker_render_${Date.now()}.mp4`;
-                    a.click();
-                    setTimeout(() => URL.revokeObjectURL(url), 1000);
+                    // Close the physical file correctly
+                    try {
+                        fileStream.close();
+                    } catch (err) {
+                        console.error("Error closing file stream", err);
+                    }
 
                     worker.terminate();
                     setOfflineRenderProgress(null);
                     setIsRendering(false);
-                    alert('Export complete! ✅');
+                    alert('Video saved successfully! ✅');
                 } else if (e.data.type === 'ERROR') {
                     console.error("Worker error:", e.data.error);
+
+                    try {
+                        fileStream.close();
+                    } catch (err) { }
+
                     alert("Export Error: " + e.data.error);
                     worker.terminate();
                     setOfflineRenderProgress(null);

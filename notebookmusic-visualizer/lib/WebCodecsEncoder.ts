@@ -4,12 +4,12 @@
  * Outputs standard MP4 files via mp4-muxer
  */
 
-import { Muxer, ArrayBufferTarget } from 'mp4-muxer';
+import { Muxer, FileSystemWritableFileStreamTarget } from 'mp4-muxer';
 import { VideoSettings } from '../types';
 import type { RenderProgress } from './FrameRenderer';
 
 export class WebCodecsEncoder {
-    private muxer: Muxer<ArrayBufferTarget> | null = null;
+    private muxer: Muxer<FileSystemWritableFileStreamTarget> | null = null;
     private videoEncoder: VideoEncoder | null = null;
     private audioEncoder: AudioEncoder | null = null;
     private globalTimestampOffset: number = 0; // Tracks cumulative time across tracks
@@ -32,14 +32,14 @@ export class WebCodecsEncoder {
     /**
      * Initialize the encoder session
      */
-    async start(settings: VideoSettings) {
+    async start(settings: VideoSettings, fileStream: FileSystemWritableFileStream) {
         this.width = 1920; // Or from settings if scalable
         this.height = 1080;
         this.globalTimestampOffset = 0;
 
         // 1. Initialize Muxer
         this.muxer = new Muxer({
-            target: new ArrayBufferTarget(),
+            target: new FileSystemWritableFileStreamTarget(fileStream),
             video: {
                 codec: 'avc', // H.264
                 width: this.width,
@@ -236,7 +236,7 @@ export class WebCodecsEncoder {
     /**
      * Finish encoding and produce the blob
      */
-    async finish(): Promise<Blob> {
+    async finish(): Promise<void> {
         if (!this.videoEncoder || !this.audioEncoder || !this.muxer) {
             throw new Error("Encoder state invalid");
         }
@@ -245,15 +245,11 @@ export class WebCodecsEncoder {
         await this.audioEncoder.flush();
         this.muxer.finalize();
 
-        const buffer = this.muxer.target.buffer;
-
         // Cleanup
         this.videoEncoder = null;
         this.audioEncoder = null;
         this.muxer = null;
         this.isConfigured = false;
-
-        return new Blob([buffer], { type: 'video/mp4' });
     }
 
     /**
