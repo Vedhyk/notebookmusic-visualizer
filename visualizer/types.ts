@@ -171,6 +171,8 @@ export interface PlaylistParams {
   subtitleFont: string;
   rowHeight: number;
   gridScale: number;
+  headerLabel: string;
+  playingPrefix: string;
 }
 
 export interface AppState {

@@ -123,7 +123,9 @@ export const DEFAULT_STATE: AppState = {
     titleFont: "'Playfair Display', serif",
     subtitleFont: "'Montserrat', sans-serif",
     rowHeight: 32,
-    gridScale: 1.0
+    gridScale: 1.0,
+    headerLabel: 'PLAYLIST',
+    playingPrefix: 'PLAYING'
   }
 };
 

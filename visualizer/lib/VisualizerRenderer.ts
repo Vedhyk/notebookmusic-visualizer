@@ -954,7 +954,7 @@ export class VisualizerRenderer {
         ctx.textBaseline = 'middle';
 
         // Custom Header Label (Was "PLAYLIST") - Scaled
-        const labelText = playlistParams.title || "PLAYLIST";
+        const labelText = playlistParams.headerLabel || playlistParams.title || "PLAYLIST";
         ctx.fillStyle = 'white';
         const titleFont = playlistParams.titleFont.split(',')[0].replace(/['"]/g, '');
         const titleFontSize = 14 * (W / 1920) * scale;
@@ -977,7 +977,7 @@ export class VisualizerRenderer {
 
         // Custom Playing Prefix (Was "PLAYING") - Scaled with length safety
         if (currentTrackIndex > -1) {
-            let playingPrefix = playlistParams.subtitle || "PLAYING";
+            let playingPrefix = playlistParams.playingPrefix || playlistParams.subtitle || "PLAYING";
             if (playingPrefix.length > 20) playingPrefix = playingPrefix.substring(0, 17) + "...";
 
             ctx.fillStyle = playlistParams.activeColor || '#d600ff'; // Use active color or fallback

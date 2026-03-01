@@ -283,8 +283,8 @@ export function SettingsSidebar({
                                                         id="header-title-input"
                                                         type="text"
                                                         placeholder={settings.playlistParams.style === 'sad-style' ? "e.g. Beautiful Vibes" : "e.g. PLAYLIST"}
-                                                        value={settings.playlistParams.title}
-                                                        onChange={e => updateSetting('playlistParams.title', e.target.value)}
+                                                        value={settings.playlistParams.style === 'sad-style' ? settings.playlistParams.title : settings.playlistParams.headerLabel}
+                                                        onChange={e => updateSetting(settings.playlistParams.style === 'sad-style' ? 'playlistParams.title' : 'playlistParams.headerLabel', e.target.value)}
                                                         className="w-full bg-black/20 border border-white/10 rounded-lg p-2.5 text-xs text-white placeholder:text-neutral-500 focus:border-fuchsia-500/50 outline-none transition-colors"
                                                     />
                                                     <Select
@@ -309,8 +309,8 @@ export function SettingsSidebar({
                                                         id="playing-prefix-input"
                                                         type="text"
                                                         placeholder={settings.playlistParams.style === 'sad-style' ? "e.g. Sad Songs 2026" : "e.g. NOW PLAYING"}
-                                                        value={settings.playlistParams.subtitle}
-                                                        onChange={e => updateSetting('playlistParams.subtitle', e.target.value)}
+                                                        value={settings.playlistParams.style === 'sad-style' ? settings.playlistParams.subtitle : settings.playlistParams.playingPrefix}
+                                                        onChange={e => updateSetting(settings.playlistParams.style === 'sad-style' ? 'playlistParams.subtitle' : 'playlistParams.playingPrefix', e.target.value)}
                                                         className="w-full bg-black/20 border border-white/10 rounded-lg p-2.5 text-xs text-white placeholder:text-neutral-500 focus:border-fuchsia-500/50 outline-none transition-colors"
                                                     />
                                                     <Select
