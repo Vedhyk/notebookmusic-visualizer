@@ -1,0 +1,7 @@
+{
+  "name": "NotebookMusic Visualizer",
+  "description": "A professional-grade audio visualizer studio for creating stunning videos from your music. Features particle systems, spectrum analysis, and video export capabilities.",
+  "requestFramePermissions": [
+    "microphone"
+  ]
+}
