@@ -141,14 +141,14 @@ export default function App() {
         const track = settings.playlist[index];
         updateSetting('currentTrackIndex', index);
         try {
-            await loadAudioFile(track.file);
+            const buffer = await loadAudioFile(track.file);
             if (track.lyricFile) {
                 // Read lyrics implementation 
                 // Using the inline loader built in the Export hook for now to avoid duplications
             } else {
                 setLyrics([]);
             }
-            play();
+            play(buffer);
         } catch (error) {
             console.error(error);
             alert("Failed to load track.");
@@ -375,9 +375,10 @@ export default function App() {
                                         bgImage={bgImage}
                                         logoImage={logoImage}
                                         lyrics={lyrics}
-                                        currentTime={getPreciseTime()}
+                                        currentTime={currentTime}
                                         duration={duration}
                                         isPlaying={isPlaying}
+                                        getAudioTime={getPreciseTime}
                                         onCanvasReady={(ref) => (canvasRef as React.MutableRefObject<HTMLCanvasElement>).current = ref}
                                     />
                                 </div>

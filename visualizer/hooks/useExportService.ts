@@ -250,24 +250,29 @@ export function useExportService({
             }
 
             // 3. Ask user where to save the file before we start!
-            let fileHandle: FileSystemFileHandle;
-            let fileStream: FileSystemWritableFileStream;
+            let fileHandle: FileSystemFileHandle | undefined;
+            let fileStream: FileSystemWritableFileStream | undefined;
 
             try {
-                // @ts-ignore - TS might not know about showSaveFilePicker yet depending on lib config
-                fileHandle = await window.showSaveFilePicker({
-                    suggestedName: `notebookmusic_export_${Date.now()}.mp4`,
-                    types: [{
-                        description: 'MP4 Video',
-                        accept: { 'video/mp4': ['.mp4'] },
-                    }],
-                });
+                // Check if the API is supported
+                if ('showSaveFilePicker' in window) {
+                    // @ts-ignore
+                    fileHandle = await window.showSaveFilePicker({
+                        suggestedName: `notebookmusic_export_${Date.now()}.mp4`,
+                        types: [{
+                            description: 'MP4 Video',
+                            accept: { 'video/mp4': ['.mp4'] },
+                        }],
+                    });
 
-                // Create a writable stream to the user's hard drive
-                fileStream = await fileHandle.createWritable();
+                    // Create a writable stream to the user's hard drive
+                    fileStream = await fileHandle.createWritable();
+                } else {
+                    console.warn("FileSystem API not supported. Falling back to in-memory rendering.");
+                }
             } catch (e) {
-                // User cancelled the save dialog or browser doesn't support it
-                console.log("User cancelled save or FileSystem API not supported", e);
+                // User cancelled the save dialog
+                console.log("User cancelled save", e);
                 setOfflineRenderProgress(null);
                 setIsRendering(false);
                 await resume();
@@ -358,22 +363,36 @@ export function useExportService({
                         });
                     }
                 } else if (e.data.type === 'DONE') {
-                    // Close the physical file correctly
-                    try {
-                        fileStream.close();
-                    } catch (err) {
-                        console.error("Error closing file stream", err);
+                    // Close the physical file correctly if using FileSystem API
+                    if (fileStream) {
+                        try {
+                            fileStream.close();
+                            alert('Video saved successfully! ✅');
+                        } catch (err) {
+                            console.error("Error closing file stream", err);
+                        }
+                    } else if (e.data.buffer) {
+                        // Fallback: Download the buffer generated in memory
+                        const blob = new Blob([e.data.buffer], { type: 'video/mp4' });
+                        const url = URL.createObjectURL(blob);
+                        const a = document.createElement('a');
+                        a.href = url;
+                        a.download = `notebookmusic_export_${Date.now()}.mp4`;
+                        document.body.appendChild(a);
+                        a.click();
+                        document.body.removeChild(a);
+                        URL.revokeObjectURL(url);
+                        alert('Video rendered and downloaded successfully! ✅');
                     }
 
                     worker.terminate();
                     setOfflineRenderProgress(null);
                     setIsRendering(false);
-                    alert('Video saved successfully! ✅');
                 } else if (e.data.type === 'ERROR') {
                     console.error("Worker error:", e.data.error);
 
                     try {
-                        fileStream.close();
+                        if (fileStream) fileStream.close();
                     } catch (err) { }
 
                     alert("Export Error: " + e.data.error);

@@ -167,6 +167,10 @@ export interface PlaylistParams {
   color: string;
   activeColor: string;
   opacity: number;
+  titleFont: string;
+  subtitleFont: string;
+  rowHeight: number;
+  gridScale: number;
 }
 
 export interface AppState {

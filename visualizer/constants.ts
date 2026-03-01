@@ -119,7 +119,11 @@ export const DEFAULT_STATE: AppState = {
     fontSize: 28,
     color: '#ffffff',
     activeColor: '#ffd700',
-    opacity: 0.9
+    opacity: 0.9,
+    titleFont: "'Playfair Display', serif",
+    subtitleFont: "'Montserrat', sans-serif",
+    rowHeight: 32,
+    gridScale: 1.0
   }
 };
 

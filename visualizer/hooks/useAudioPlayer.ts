@@ -12,6 +12,7 @@ export const useAudioPlayer = () => {
     const [currentTime, setCurrentTime] = useState(0);
     const [duration, setDuration] = useState(0);
     const [audioBuffer, setAudioBuffer] = useState<AudioBuffer | null>(null);
+    const audioBufferRef = useRef<AudioBuffer | null>(null);
     const [hasEnded, setHasEnded] = useState(false);
 
     // Track stream state explicitly for consumers
@@ -130,17 +131,18 @@ export const useAudioPlayer = () => {
     }, []);
 
     const loadAudioFile = useCallback(async (file: File): Promise<AudioBuffer> => {
+        setHasEnded(false); // Reset immediately to prevent auto-advance loops in App.tsx
         if (usingMic) stopMic();
         initAudio();
         const arrayBuffer = await file.arrayBuffer();
         const decodedBuffer = await audioCtxRef.current!.decodeAudioData(arrayBuffer);
+        audioBufferRef.current = decodedBuffer;
         setAudioBuffer(decodedBuffer);
         setDuration(decodedBuffer.duration);
         pausedAtRef.current = 0;
         startTimeRef.current = 0;
         setCurrentTime(0);
         setIsPlaying(false);
-        setHasEnded(false);
         return decodedBuffer;
     }, [initAudio, usingMic, stopMic]);
 
@@ -159,8 +161,9 @@ export const useAudioPlayer = () => {
         }
     }, []);
 
-    const play = useCallback(() => {
-        if (!audioBuffer || !audioCtxRef.current || usingMic) return;
+    const play = useCallback((buffer?: AudioBuffer) => {
+        const targetBuffer = buffer || audioBufferRef.current;
+        if (!targetBuffer || !audioCtxRef.current || usingMic) return;
         // Check if resumed? No, allow manual resume if needed, but play usually implies running state.
         if (audioCtxRef.current.state === 'suspended') audioCtxRef.current.resume();
 
@@ -169,10 +172,10 @@ export const useAudioPlayer = () => {
         }
 
         const source = audioCtxRef.current.createBufferSource();
-        source.buffer = audioBuffer;
+        source.buffer = targetBuffer;
         source.connect(analyserRef.current!);
 
-        const offset = pausedAtRef.current % audioBuffer.duration;
+        const offset = pausedAtRef.current % targetBuffer.duration;
         source.start(0, offset);
 
         startTimeRef.current = audioCtxRef.current.currentTime - offset;
@@ -183,14 +186,14 @@ export const useAudioPlayer = () => {
         source.onended = () => {
             // Only auto-stop if we actually reached the end (not manual stop)
             // Logic: if current time > duration
-            if (audioCtxRef.current && (audioCtxRef.current.currentTime - startTimeRef.current) >= audioBuffer.duration - 0.1) {
+            if (audioCtxRef.current && (audioCtxRef.current.currentTime - startTimeRef.current) >= targetBuffer.duration - 0.1) {
                 setIsPlaying(false);
                 setHasEnded(true);
                 pausedAtRef.current = 0;
             }
         };
 
-    }, [audioBuffer, usingMic]);
+    }, [usingMic]);
 
     const pause = useCallback(() => {
         if (usingMic) return;
@@ -207,14 +210,16 @@ export const useAudioPlayer = () => {
     }, [isPlaying, play, pause, usingMic]);
 
     const seek = useCallback((time: number) => {
-        if (!audioBuffer || usingMic) return;
-        const newTime = Math.max(0, Math.min(time, audioBuffer.duration));
+        const buffer = audioBufferRef.current;
+        if (!buffer || usingMic) return;
+        const newTime = Math.max(0, Math.min(time, buffer.duration));
         pausedAtRef.current = newTime;
         setCurrentTime(newTime);
+        setHasEnded(false);
         if (isPlaying) {
-            play();
+            play(buffer);
         }
-    }, [audioBuffer, isPlaying, play, usingMic]);
+    }, [isPlaying, play, usingMic]);
 
     const getPreciseTime = useCallback(() => {
         if (usingMic) return 0;
@@ -225,7 +230,10 @@ export const useAudioPlayer = () => {
     }, [isPlaying, usingMic]);
 
     useEffect(() => {
-        const update = () => {
+        let lastUpdateTime = 0;
+        const THROTTLE_MS = 66; // ~15 FPS update for progress bar to reduce lag
+
+        const update = (nowTime: number) => {
             if (usingMic) {
                 animationFrameRef.current = requestAnimationFrame(update);
                 return;
@@ -233,16 +241,26 @@ export const useAudioPlayer = () => {
 
             if (isPlaying && audioCtxRef.current) {
                 const now = audioCtxRef.current.currentTime - startTimeRef.current;
+
+                // 1. Check for end of track
                 if (now >= duration && duration > 0) {
                     setIsPlaying(false);
+                    setHasEnded(true);
                     pausedAtRef.current = 0;
                     setCurrentTime(0);
-                } else {
-                    setCurrentTime(now);
-                    animationFrameRef.current = requestAnimationFrame(update);
+                    return; // Stop loop
                 }
+
+                // 2. Throttled State Update
+                if (nowTime - lastUpdateTime >= THROTTLE_MS) {
+                    setCurrentTime(now);
+                    lastUpdateTime = nowTime;
+                }
+
+                animationFrameRef.current = requestAnimationFrame(update);
             }
         };
+
         if (isPlaying) {
             animationFrameRef.current = requestAnimationFrame(update);
         }

@@ -97,8 +97,8 @@ self.onmessage = async (e: MessageEvent) => {
 
         else if (type === 'FINISH') {
             if (!encoder) return;
-            await encoder.finish();
-            self.postMessage({ type: 'DONE' });
+            const buffer = await encoder.finish();
+            (self as any).postMessage({ type: 'DONE', buffer }, buffer ? [buffer] : []);
 
             if (bgImageBitmap) bgImageBitmap.close();
             if (logoImageBitmap) logoImageBitmap.close();

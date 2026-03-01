@@ -845,20 +845,22 @@ export class VisualizerRenderer {
         if (playlistParams.style === 'sad-style') {
             // Main Title (Beautiful Vibes...)
             ctx.fillStyle = '#ffd700'; // Gold
-            ctx.font = `italic bold ${Math.floor(W * 0.035)}px "Playfair Display", serif`;
+            const titleFont = playlistParams.titleFont.split(',')[0].replace(/['"]/g, '');
+            ctx.font = `italic bold ${Math.floor(W * 0.035)}px "${titleFont}", serif`;
             ctx.textAlign = 'left';
             ctx.shadowBlur = 15; ctx.shadowColor = 'rgba(0,0,0,0.8)';
             ctx.fillText(playlistParams.title, playlistParams.x, playlistParams.y - 60);
 
             // Subtitle (Sad Songs 2026)
             ctx.fillStyle = '#ffffff';
-            ctx.font = `bold ${Math.floor(W * 0.05)}px "Montserrat", sans-serif`;
+            const subtitleFont = playlistParams.subtitleFont.split(',')[0].replace(/['"]/g, '');
+            ctx.font = `bold ${Math.floor(W * 0.05)}px "${subtitleFont}", sans-serif`;
             ctx.textAlign = 'center';
             ctx.fillText(playlistParams.subtitle, W / 2, H - 100);
         }
 
         const fontSize = playlistParams.fontSize * (W / 1920);
-        const fontFamily = settings.playlistParams.style === 'sad-style' ? '"Montserrat", sans-serif' : '"Roboto", sans-serif';
+        const fontFamily = settings.playlistParams.style === 'sad-style' ? playlistParams.subtitleFont : '"Roboto", sans-serif';
         ctx.font = `bold ${fontSize}px ${fontFamily}`;
         ctx.textAlign = 'left';
         ctx.textBaseline = 'top';
@@ -923,6 +925,7 @@ export class VisualizerRenderer {
         const { playlist, currentTrackIndex, playlistParams } = settings;
         const barHeight = H * 0.35; // Matches the 35vh from Example
         const startY = H - barHeight;
+        const scale = playlistParams.gridScale || 1.0;
 
         ctx.save();
 
@@ -938,8 +941,8 @@ export class VisualizerRenderer {
         ctx.lineTo(W, startY);
         ctx.stroke();
 
-        // 2. Draw Header
-        const headerH = 40;
+        // 2. Draw Header (Scaled)
+        const headerH = 48 * (W / 1920) * scale;
         ctx.fillStyle = 'rgba(0, 0, 0, 0.4)';
         ctx.fillRect(0, startY, W, headerH);
         ctx.beginPath();
@@ -947,44 +950,54 @@ export class VisualizerRenderer {
         ctx.lineTo(W, startY + headerH);
         ctx.stroke();
 
-        const padding = 24;
+        const padding = 24 * (W / 1920);
         ctx.textBaseline = 'middle';
 
-        // "PLAYLIST"
-        const labelText = "PLAYLIST";
+        // Custom Header Label (Was "PLAYLIST") - Scaled
+        const labelText = playlistParams.title || "PLAYLIST";
         ctx.fillStyle = 'white';
-        ctx.font = 'bold 12px "Roboto", sans-serif';
+        const titleFont = playlistParams.titleFont.split(',')[0].replace(/['"]/g, '');
+        const titleFontSize = 14 * (W / 1920) * scale;
+        ctx.font = `bold ${Math.floor(titleFontSize)}px "${titleFont}", sans-serif`;
         ctx.textAlign = 'left';
         ctx.fillText(labelText, padding, startY + headerH / 2);
 
-        // Count Badge
+        // Count Badge - Scaled
         const labelW = ctx.measureText(labelText).width;
-        const badgeX = padding + labelW + 12;
-        const badgeW = 20;
-        const badgeH = 18;
+        const badgeX = padding + labelW + (12 * (W / 1920));
+        const badgeW = 24 * (W / 1920) * scale;
+        const badgeH = 20 * (W / 1920) * scale;
         ctx.fillStyle = 'rgba(255, 255, 255, 0.1)';
         this.roundRect(ctx, badgeX, startY + (headerH - badgeH) / 2, badgeW, badgeH, 4);
         ctx.fill();
         ctx.fillStyle = 'rgba(255, 255, 255, 0.9)';
-        ctx.font = 'bold 10px monospace';
+        ctx.font = `bold ${Math.floor(11 * (W / 1920) * scale)}px monospace`;
         ctx.textAlign = 'center';
         ctx.fillText(playlist.length.toString(), badgeX + badgeW / 2, startY + headerH / 2);
 
-        // "PLAYING #X"
+        // Custom Playing Prefix (Was "PLAYING") - Scaled with length safety
         if (currentTrackIndex > -1) {
-            ctx.fillStyle = '#d600ff'; // Fuchsia
-            ctx.font = 'bold 10px "Roboto", sans-serif';
+            let playingPrefix = playlistParams.subtitle || "PLAYING";
+            if (playingPrefix.length > 20) playingPrefix = playingPrefix.substring(0, 17) + "...";
+
+            ctx.fillStyle = playlistParams.activeColor || '#d600ff'; // Use active color or fallback
+            ctx.font = `bold ${Math.floor(11 * (W / 1920) * scale)}px "${titleFont}", sans-serif`;
             ctx.textAlign = 'right';
-            ctx.fillText(`PLAYING #${currentTrackIndex + 1}`, W - padding, startY + headerH / 2);
+            ctx.fillText(`${playingPrefix} #${currentTrackIndex + 1}`, W - padding, startY + headerH / 2);
         }
 
-        // 3. Draw Grid
-        const gridY = startY + headerH + 12;
-        const gridPadding = 12;
-        const numCols = 2; // Fixed as per example
-        const colW = (W - gridPadding * 3) / numCols;
-        const itemH = 32;
-        const gapY = 4;
+        // 3. Draw Grid (Scaled)
+        const gridScale = playlistParams.gridScale || 1.0;
+        const resScale = (W / 1920);
+        const gridY = startY + headerH + (16 * resScale * gridScale);
+        const gridPadding = 16 * resScale * gridScale;
+        const numCols = playlistParams.columns || 2;
+        const colW = (W - gridPadding * (numCols + 1)) / numCols;
+        const itemH = (playlistParams.rowHeight || 36) * resScale * gridScale;
+        const gapY = 6 * resScale * gridScale;
+
+        const itemFont = playlistParams.subtitleFont.split(',')[0].replace(/['"]/g, '');
+        const fontSize = (playlistParams.fontSize || 14) * resScale * gridScale;
 
         playlist.slice(0, 20).forEach((track, i) => { // Limit for readability in grid
             const col = i % numCols;
@@ -1003,40 +1016,38 @@ export class VisualizerRenderer {
                 ctx.strokeStyle = 'rgba(192, 38, 211, 0.4)';
                 ctx.stroke();
             } else {
-                // Hover effect isn't possible on baked canvas, but we can draw a subtle border
                 ctx.strokeStyle = 'transparent';
             }
 
             // EQ / Number
-            const innerPadding = 8;
+            const innerPadding = 8 * scale;
             if (isActive && freqData) {
-                const eqW = 14;
                 const eqX = x + innerPadding;
                 for (let b = 0; b < 4; b++) {
                     const fVal = freqData[b * 10] / 255;
-                    const bH = 3 + fVal * 10;
-                    ctx.fillStyle = '#c084fc'; // fuchsia-400
-                    ctx.fillRect(eqX + b * 3, y + itemH / 2 + 5 - bH, 2, bH);
+                    const bH = (3 + fVal * 10) * scale;
+                    ctx.fillStyle = playlistParams.activeColor || '#c084fc'; // Link to activeColor
+                    ctx.fillRect(eqX + b * 3 * scale, y + itemH / 2 + (5 * scale) - bH, 2 * scale, bH);
                 }
             } else {
                 ctx.fillStyle = 'rgba(255, 255, 255, 0.6)';
-                ctx.font = '10px monospace';
+                ctx.font = `${Math.floor(10 * scale)}px monospace`;
                 ctx.textAlign = 'left';
                 ctx.fillText((i + 1).toString().padStart(2, '0'), x + innerPadding, y + itemH / 2);
             }
 
             // Track Name
             ctx.fillStyle = 'white';
-            ctx.font = '500 13px "Roboto", sans-serif';
+            ctx.font = `500 ${Math.floor(fontSize)}px "${itemFont}", sans-serif`;
             ctx.textAlign = 'left';
-            const textX = x + 30;
+            const textX = x + (30 * scale);
             ctx.fillText(track.name.replace(/\.[^/.]+$/, ""), textX, y + itemH / 2);
 
             // Duration
             if (track.duration > 0) {
                 const durStr = `${Math.floor(track.duration / 60)}:${(Math.floor(track.duration % 60)).toString().padStart(2, '0')}`;
                 ctx.fillStyle = 'rgba(255, 255, 255, 0.6)';
-                ctx.font = '10px monospace';
+                ctx.font = `${Math.floor(10 * scale)}px monospace`;
                 ctx.textAlign = 'right';
                 ctx.fillText(durStr, x + colW - innerPadding, y + itemH / 2);
             }

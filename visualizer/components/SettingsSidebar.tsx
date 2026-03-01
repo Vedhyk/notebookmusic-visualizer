@@ -9,6 +9,7 @@ import {
     Type,
     Settings2,
     Music,
+    Layout,
     Image as ImageIcon,
     Type as TypeIcon,
     Download,
@@ -256,28 +257,97 @@ export function SettingsSidebar({
                                         <ColorInput label="Active Color" value={settings.playlistParams.activeColor} onChange={v => updateSetting('playlistParams.activeColor', v)} />
                                     </div>
 
-                                    <div className="pt-4 border-t border-white/5 space-y-3">
-                                        <Label>Typography & Content</Label>
-                                        <div className="space-y-2">
-                                            <input
-                                                type="text"
-                                                placeholder="Main Title (e.g. Beautiful Vibes)"
-                                                value={settings.playlistParams.title}
-                                                onChange={e => updateSetting('playlistParams.title', e.target.value)}
-                                                className="w-full bg-white/5 border border-white/10 rounded-lg p-2.5 text-xs text-white placeholder:text-neutral-600 focus:border-fuchsia-500/50 outline-none transition-colors"
-                                            />
-                                            <input
-                                                type="text"
-                                                placeholder="Subtitle (e.g. Sad Songs 2026)"
-                                                value={settings.playlistParams.subtitle}
-                                                onChange={e => updateSetting('playlistParams.subtitle', e.target.value)}
-                                                className="w-full bg-white/5 border border-white/10 rounded-lg p-2.5 text-xs text-white placeholder:text-neutral-600 focus:border-fuchsia-500/50 outline-none transition-colors"
-                                            />
+                                    <div className="pt-4 border-t border-white/5 space-y-4">
+                                        <div className="flex items-center justify-between">
+                                            <Label className="flex items-center gap-2">
+                                                {settings.playlistParams.style === 'bottom-bar' ? (
+                                                    <><Layout className="w-3.5 h-3.5 text-fuchsia-400" /> Bottom Bar Layout</>
+                                                ) : (
+                                                    <><Type className="w-3.5 h-3.5 text-fuchsia-400" /> Typography & Content</>
+                                                )}
+                                            </Label>
+                                            <span className="text-[10px] text-fuchsia-400/50 font-mono font-bold uppercase tracking-wider">{settings.playlistParams.style}</span>
                                         </div>
-                                        <div className="grid grid-cols-2 gap-3 items-end">
+
+                                        <div className="space-y-4">
+                                            {/* Header Label Section */}
+                                            <div className="bg-white/5 p-3 rounded-xl border border-white/5 space-y-3">
+                                                <div className="flex items-center gap-2 px-1">
+                                                    <Type className="w-3 h-3 text-neutral-500" />
+                                                    <label htmlFor="header-title-input" className="text-[10px] text-neutral-400 font-bold uppercase tracking-tight cursor-pointer hover:text-white transition-colors">
+                                                        {settings.playlistParams.style === 'sad-style' ? 'Main Title' : 'Header Label'}
+                                                    </label>
+                                                </div>
+                                                <div className="space-y-2">
+                                                    <input
+                                                        id="header-title-input"
+                                                        type="text"
+                                                        placeholder={settings.playlistParams.style === 'sad-style' ? "e.g. Beautiful Vibes" : "e.g. PLAYLIST"}
+                                                        value={settings.playlistParams.title}
+                                                        onChange={e => updateSetting('playlistParams.title', e.target.value)}
+                                                        className="w-full bg-black/20 border border-white/10 rounded-lg p-2.5 text-xs text-white placeholder:text-neutral-500 focus:border-fuchsia-500/50 outline-none transition-colors"
+                                                    />
+                                                    <Select
+                                                        value={settings.playlistParams.titleFont}
+                                                        options={FONT_OPTIONS}
+                                                        onChange={v => updateSetting('playlistParams.titleFont', v)}
+                                                        className="!bg-transparent !p-0 !border-none !text-[10px]"
+                                                    />
+                                                </div>
+                                            </div>
+
+                                            {/* Subtitle / Playing Prefix Section */}
+                                            <div className="bg-white/5 p-3 rounded-xl border border-white/5 space-y-3">
+                                                <div className="flex items-center gap-2 px-1">
+                                                    <Music className="w-3 h-3 text-neutral-500" />
+                                                    <label htmlFor="playing-prefix-input" className="text-[10px] text-neutral-400 font-bold uppercase tracking-tight cursor-pointer hover:text-white transition-colors">
+                                                        {settings.playlistParams.style === 'sad-style' ? 'Bottom Subtitle' : 'Playing Prefix'}
+                                                    </label>
+                                                </div>
+                                                <div className="space-y-2">
+                                                    <input
+                                                        id="playing-prefix-input"
+                                                        type="text"
+                                                        placeholder={settings.playlistParams.style === 'sad-style' ? "e.g. Sad Songs 2026" : "e.g. NOW PLAYING"}
+                                                        value={settings.playlistParams.subtitle}
+                                                        onChange={e => updateSetting('playlistParams.subtitle', e.target.value)}
+                                                        className="w-full bg-black/20 border border-white/10 rounded-lg p-2.5 text-xs text-white placeholder:text-neutral-500 focus:border-fuchsia-500/50 outline-none transition-colors"
+                                                    />
+                                                    <Select
+                                                        value={settings.playlistParams.subtitleFont}
+                                                        options={FONT_OPTIONS}
+                                                        onChange={v => updateSetting('playlistParams.subtitleFont', v)}
+                                                        className="!bg-transparent !p-0 !border-none !text-[10px]"
+                                                    />
+                                                </div>
+                                            </div>
+                                        </div>
+
+                                        <div className="grid grid-cols-2 gap-3 items-end pt-1">
                                             <SliderRow label="Columns" value={settings.playlistParams.columns} min={1} max={3} step={1} onChange={v => updateSetting('playlistParams.columns', v)} />
                                             <SliderRow label="Max Items" value={settings.playlistParams.maxTracks} min={5} max={50} step={1} onChange={v => updateSetting('playlistParams.maxTracks', v)} />
                                         </div>
+
+                                        {settings.playlistParams.style === 'bottom-bar' && (
+                                            <div className="grid grid-cols-2 gap-3 items-end pt-2 border-t border-white/5">
+                                                <SliderRow
+                                                    label="Grid Scale"
+                                                    value={settings.playlistParams.gridScale}
+                                                    min={0.5}
+                                                    max={2.0}
+                                                    step={0.1}
+                                                    onChange={v => updateSetting('playlistParams.gridScale', v)}
+                                                />
+                                                <SliderRow
+                                                    label="Row Height"
+                                                    value={settings.playlistParams.rowHeight}
+                                                    min={20}
+                                                    max={80}
+                                                    step={2}
+                                                    onChange={v => updateSetting('playlistParams.rowHeight', v)}
+                                                />
+                                            </div>
+                                        )}
                                     </div>
                                 </div>
                             )}

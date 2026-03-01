@@ -4,12 +4,12 @@
  * Outputs standard MP4 files via mp4-muxer
  */
 
-import { Muxer, FileSystemWritableFileStreamTarget } from 'mp4-muxer';
+import { Muxer, FileSystemWritableFileStreamTarget, ArrayBufferTarget } from 'mp4-muxer';
 import { VideoSettings } from '../types';
 import type { RenderProgress } from './FrameRenderer';
 
 export class WebCodecsEncoder {
-    private muxer: Muxer<FileSystemWritableFileStreamTarget> | null = null;
+    private muxer: Muxer<FileSystemWritableFileStreamTarget | ArrayBufferTarget> | null = null;
     private videoEncoder: VideoEncoder | null = null;
     private audioEncoder: AudioEncoder | null = null;
     private globalTimestampOffset: number = 0; // Tracks cumulative time across tracks
@@ -32,14 +32,18 @@ export class WebCodecsEncoder {
     /**
      * Initialize the encoder session
      */
-    async start(settings: VideoSettings, fileStream: FileSystemWritableFileStream) {
+    async start(settings: VideoSettings, fileStream?: FileSystemWritableFileStream) {
         this.width = 1920; // Or from settings if scalable
         this.height = 1080;
         this.globalTimestampOffset = 0;
 
         // 1. Initialize Muxer
+        const target = fileStream
+            ? new FileSystemWritableFileStreamTarget(fileStream)
+            : new ArrayBufferTarget();
+
         this.muxer = new Muxer({
-            target: new FileSystemWritableFileStreamTarget(fileStream),
+            target: target,
             video: {
                 codec: 'avc', // H.264
                 width: this.width,
@@ -236,7 +240,7 @@ export class WebCodecsEncoder {
     /**
      * Finish encoding and produce the blob
      */
-    async finish(): Promise<void> {
+    async finish(): Promise<ArrayBuffer | null> {
         if (!this.videoEncoder || !this.audioEncoder || !this.muxer) {
             throw new Error("Encoder state invalid");
         }
@@ -245,11 +249,18 @@ export class WebCodecsEncoder {
         await this.audioEncoder.flush();
         this.muxer.finalize();
 
+        let result: ArrayBuffer | null = null;
+        if (this.muxer.target instanceof ArrayBufferTarget) {
+            result = this.muxer.target.buffer;
+        }
+
         // Cleanup
         this.videoEncoder = null;
         this.audioEncoder = null;
         this.muxer = null;
         this.isConfigured = false;
+
+        return result;
     }
 
     /**
