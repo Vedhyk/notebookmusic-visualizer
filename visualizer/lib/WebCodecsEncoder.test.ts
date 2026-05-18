@@ -1,0 +1,134 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { DEFAULT_STATE } from '../constants';
+import { WebCodecsEncoder } from './WebCodecsEncoder';
+
+const mockState = vi.hoisted(() => ({
+    muxerOptions: [] as any[],
+    videoConfigs: [] as any[],
+    audioConfigs: [] as any[],
+    audioDataOptions: [] as any[],
+}));
+
+vi.mock('mp4-muxer', () => {
+    class ArrayBufferTarget {
+        buffer = new ArrayBuffer(0);
+    }
+
+    class FileSystemWritableFileStreamTarget {
+        constructor(public stream: FileSystemWritableFileStream) { }
+    }
+
+    class Muxer {
+        target: any;
+
+        constructor(options: any) {
+            this.target = options.target;
+            mockState.muxerOptions.push(options);
+        }
+
+        addVideoChunk = vi.fn();
+        addAudioChunk = vi.fn();
+        finalize = vi.fn();
+    }
+
+    return { Muxer, FileSystemWritableFileStreamTarget, ArrayBufferTarget };
+});
+
+describe('WebCodecsEncoder', () => {
+    beforeEach(() => {
+        mockState.muxerOptions.length = 0;
+        mockState.videoConfigs.length = 0;
+        mockState.audioConfigs.length = 0;
+        mockState.audioDataOptions.length = 0;
+
+        class VideoEncoderMock {
+            encodeQueueSize = 0;
+            constructor(_options: VideoEncoderInit) { }
+            configure = vi.fn(async (config: VideoEncoderConfig) => {
+                mockState.videoConfigs.push(config);
+            });
+            encode = vi.fn();
+            flush = vi.fn(async () => { });
+        }
+
+        class AudioEncoderMock {
+            encodeQueueSize = 0;
+            constructor(_options: AudioEncoderInit) { }
+            configure = vi.fn(async (config: AudioEncoderConfig) => {
+                mockState.audioConfigs.push(config);
+            });
+            encode = vi.fn();
+            flush = vi.fn(async () => { });
+        }
+
+        class AudioDataMock {
+            close = vi.fn();
+
+            constructor(options: AudioDataInit) {
+                mockState.audioDataOptions.push(options);
+            }
+        }
+
+        global.VideoEncoder = VideoEncoderMock as any;
+        global.AudioEncoder = AudioEncoderMock as any;
+        global.AudioData = AudioDataMock as any;
+    });
+
+    it('uses the export canvas dimensions for video encoding and muxing', async () => {
+        const encoder = new WebCodecsEncoder(1280, 720);
+
+        await encoder.start(DEFAULT_STATE.videoSettings);
+
+        expect(mockState.videoConfigs[0]).toMatchObject({ width: 1280, height: 720 });
+        expect(mockState.muxerOptions[0].video).toMatchObject({ width: 1280, height: 720 });
+    });
+
+    it('uses the source audio format for audio encoding and muxing', async () => {
+        const encoder = new WebCodecsEncoder(1920, 1080);
+
+        await (encoder.start as any)(DEFAULT_STATE.videoSettings, undefined, {
+            sampleRate: 44100,
+            numberOfChannels: 1,
+        });
+
+        expect(mockState.audioConfigs[0]).toMatchObject({
+            sampleRate: 44100,
+            numberOfChannels: 1,
+        });
+        expect(mockState.muxerOptions[0].audio).toMatchObject({
+            sampleRate: 44100,
+            numberOfChannels: 1,
+        });
+    });
+
+    it('uses disk-streaming muxing and closes transferred file streams on finish', async () => {
+        const close = vi.fn(async () => { });
+        const encoder = new WebCodecsEncoder(1280, 720);
+
+        await encoder.start(DEFAULT_STATE.videoSettings, { close } as unknown as FileSystemWritableFileStream);
+        await encoder.finish();
+
+        expect(mockState.muxerOptions[0].fastStart).toBe(false);
+        expect(close).toHaveBeenCalledTimes(1);
+    });
+
+    it('starts raw audio at timestamp zero by default', async () => {
+        const encoder = new WebCodecsEncoder(1280, 720);
+
+        await encoder.start(DEFAULT_STATE.videoSettings, undefined, {
+            sampleRate: 44100,
+            numberOfChannels: 2,
+        });
+        await encoder.encodeRawAudio([
+            new Float32Array(44100),
+            new Float32Array(44100),
+        ], 44100);
+
+        expect(mockState.audioDataOptions[0]).toMatchObject({
+            numberOfChannels: 2,
+            numberOfFrames: 44100,
+            sampleRate: 44100,
+            timestamp: 0,
+        });
+    });
+});

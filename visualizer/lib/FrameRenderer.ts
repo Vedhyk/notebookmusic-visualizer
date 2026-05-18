@@ -5,6 +5,72 @@
 
 import { VideoSettings } from '../types';
 
+const FFT_SIZE = 2048;
+const FREQUENCY_BIN_COUNT = FFT_SIZE / 2;
+const ANALYSIS_CACHE_FPS = 60;
+const MAX_CACHED_ANALYSIS_FRAMES = 600;
+const MIN_DECIBELS = -90;
+const MAX_DECIBELS = -10;
+const SMOOTHING_TIME_CONSTANT = 0.8;
+
+const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value));
+
+const createFftTables = () => {
+    const cos = new Float32Array(FFT_SIZE / 2);
+    const sin = new Float32Array(FFT_SIZE / 2);
+
+    for (let i = 0; i < FFT_SIZE / 2; i++) {
+        const angle = (-2 * Math.PI * i) / FFT_SIZE;
+        cos[i] = Math.cos(angle);
+        sin[i] = Math.sin(angle);
+    }
+
+    return { cos, sin };
+};
+
+const FFT_TABLES = createFftTables();
+
+const applyFft = (real: Float32Array, imag: Float32Array) => {
+    const n = real.length;
+
+    for (let i = 1, j = 0; i < n; i++) {
+        let bit = n >> 1;
+        for (; j & bit; bit >>= 1) j ^= bit;
+        j ^= bit;
+
+        if (i < j) {
+            const tempReal = real[i];
+            real[i] = real[j];
+            real[j] = tempReal;
+
+            const tempImag = imag[i];
+            imag[i] = imag[j];
+            imag[j] = tempImag;
+        }
+    }
+
+    for (let size = 2; size <= n; size <<= 1) {
+        const halfSize = size >> 1;
+        const tableStep = n / size;
+
+        for (let offset = 0; offset < n; offset += size) {
+            for (let j = 0, tableIndex = 0; j < halfSize; j++, tableIndex += tableStep) {
+                const left = offset + j;
+                const right = left + halfSize;
+                const wr = FFT_TABLES.cos[tableIndex];
+                const wi = FFT_TABLES.sin[tableIndex];
+                const tr = wr * real[right] - wi * imag[right];
+                const ti = wr * imag[right] + wi * real[right];
+
+                real[right] = real[left] - tr;
+                imag[right] = imag[left] - ti;
+                real[left] += tr;
+                imag[left] += ti;
+            }
+        }
+    }
+};
+
 export interface RenderProgress {
     currentFrame: number;
     totalFrames: number;
@@ -26,10 +92,12 @@ export class FrameRenderer {
     private renderCallback: (time: number, audioData?: Uint8Array | null) => void;
     private audioBuffer: AudioBuffer | null = null;
     private sampleRate: number = 48000;
-    private offlineContext: OfflineAudioContext | null = null;
-    private analyser: AnalyserNode | null = null;
-    private source: AudioBufferSourceNode | null = null;
-    private frequencyData: Uint8Array | null = null;
+    private audioChannels: Float32Array[] = [];
+    private analysisCache = new Map<number, Uint8Array>();
+    private previousFrequencyData: Uint8Array | null = null;
+    private previousFrequencyTime = -Infinity;
+    private fftReal = new Float32Array(FFT_SIZE);
+    private fftImag = new Float32Array(FFT_SIZE);
 
     constructor(canvas: HTMLCanvasElement | OffscreenCanvas, renderCallback: (time: number, audioData?: Uint8Array | null) => void) {
         this.canvas = canvas;
@@ -42,45 +110,83 @@ export class FrameRenderer {
     setAudioBuffer(buffer: AudioBuffer) {
         this.audioBuffer = buffer;
         this.sampleRate = buffer.sampleRate;
+        this.audioChannels = [];
+        for (let channel = 0; channel < buffer.numberOfChannels; channel++) {
+            this.audioChannels.push(buffer.getChannelData(channel));
+        }
+        this.analysisCache.clear();
+        this.previousFrequencyData = null;
+        this.previousFrequencyTime = -Infinity;
     }
 
     /**
-     * Compute FFT data for a specific timestamp using OfflineAudioContext.
-     * This mimics the real-time AnalyserNode exactly.
+     * Compute frequency data directly from the decoded AudioBuffer.
+     * Avoids creating a Web Audio graph for every exported frame.
      */
     async getFrequencyDataForTime(time: number): Promise<Uint8Array | null> {
-        if (!this.audioBuffer) return null;
+        if (!this.audioBuffer || this.audioChannels.length === 0) return null;
 
-        // FFT Size 2048 samples approx 42ms
-        const fftSize = 2048;
-        const halfSize = fftSize / 2;
+        const cacheKey = Math.max(0, Math.round(time * ANALYSIS_CACHE_FPS));
+        const cached = this.analysisCache.get(cacheKey);
+        if (cached) return new Uint8Array(cached);
 
-        // We render a small chunk of audio around the timestamp
-        const duration = fftSize / this.sampleRate;
-        // Start slightly before to capture the window properly
-        const startTime = Math.max(0, time - (duration / 2));
+        const data = this.computeFrequencyData(time);
+        this.analysisCache.set(cacheKey, data);
+        if (this.analysisCache.size > MAX_CACHED_ANALYSIS_FRAMES) {
+            const firstKey = this.analysisCache.keys().next().value;
+            this.analysisCache.delete(firstKey);
+        }
 
-        // Create OAC for just this tiny slice
-        const oac = new OfflineAudioContext(1, fftSize, this.sampleRate);
-        const source = oac.createBufferSource();
-        source.buffer = this.audioBuffer;
-
-        const analyser = oac.createAnalyser();
-        analyser.fftSize = fftSize;
-        analyser.smoothingTimeConstant = 0.8;
-
-        source.connect(analyser);
-        source.connect(oac.destination);
-
-        source.start(0, startTime);
-
-        await oac.startRendering();
-
-        const data = new Uint8Array(analyser.frequencyBinCount);
-        analyser.getByteFrequencyData(data);
-        return data;
+        return new Uint8Array(data);
     }
 
+    private computeFrequencyData(time: number): Uint8Array {
+        const real = this.fftReal;
+        const imag = this.fftImag;
+        real.fill(0);
+        imag.fill(0);
+
+        const startSample = Math.round(time * this.sampleRate) - Math.floor(FFT_SIZE / 2);
+        const channelCount = this.audioChannels.length;
+
+        for (let i = 0; i < FFT_SIZE; i++) {
+            const sampleIndex = startSample + i;
+            let sample = 0;
+
+            if (sampleIndex >= 0 && this.audioBuffer && sampleIndex < this.audioBuffer.length) {
+                for (let channel = 0; channel < channelCount; channel++) {
+                    sample += this.audioChannels[channel][sampleIndex] || 0;
+                }
+                sample /= channelCount;
+            }
+
+            const window = 0.5 * (1 - Math.cos((2 * Math.PI * i) / (FFT_SIZE - 1)));
+            real[i] = sample * window;
+        }
+
+        applyFft(real, imag);
+
+        const data = new Uint8Array(FREQUENCY_BIN_COUNT);
+        for (let i = 0; i < FREQUENCY_BIN_COUNT; i++) {
+            const magnitude = Math.sqrt(real[i] * real[i] + imag[i] * imag[i]) / (FFT_SIZE / 2);
+            const decibels = magnitude > 0 ? 20 * Math.log10(magnitude) : MIN_DECIBELS;
+            const normalized = (decibels - MIN_DECIBELS) / (MAX_DECIBELS - MIN_DECIBELS);
+            data[i] = Math.round(clamp(normalized, 0, 1) * 255);
+        }
+
+        if (this.previousFrequencyData && time >= this.previousFrequencyTime && time - this.previousFrequencyTime < 0.25) {
+            for (let i = 0; i < data.length; i++) {
+                data[i] = Math.round(
+                    this.previousFrequencyData[i] * SMOOTHING_TIME_CONSTANT +
+                    data[i] * (1 - SMOOTHING_TIME_CONSTANT)
+                );
+            }
+        }
+
+        this.previousFrequencyData = data;
+        this.previousFrequencyTime = time;
+        return data;
+    }
 
 
     /**

@@ -60,7 +60,7 @@ export function AppHeader({
                         ) : (
                             <>
                                 <Download className="w-3.5 h-3.5" />
-                                <span>Export ({renderMode})</span>
+                                <span>{renderMode === 'offline' ? 'Export MP4' : 'Export Preview'}</span>
                             </>
                         )}
                     </div>

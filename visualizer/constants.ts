@@ -56,6 +56,7 @@ export const PROFILE_OPTIONS = [
 ];
 
 export const EXPORT_PRESETS: Record<string, { label: string, desc: string, settings: Partial<AppState['videoSettings']> }> = {
+  'm1safe': { label: '1h M1 Safe', desc: '720p 30fps stable long export', settings: { fps: 30, bitrate: 5, resolutionScale: 0.667, preset: 'ultrafast', crf: 30, renderMode: 'offline' } },
   '1080p60': { label: '1080p 60fps', desc: 'High Quality', settings: { fps: 60, bitrate: 12, resolutionScale: 1.0, preset: 'fast', crf: 23 } },
   '1080p30': { label: '1080p 30fps', desc: 'Standard', settings: { fps: 30, bitrate: 8, resolutionScale: 1.0, preset: 'medium', crf: 26 } },
   '720p60': { label: '720p 60fps', desc: 'Fast Render', settings: { fps: 60, bitrate: 8, resolutionScale: 0.667, preset: 'veryfast', crf: 28 } },
@@ -91,14 +92,14 @@ export const DEFAULT_STATE: AppState = {
   vizSettings: { globalScale: 1.0, intensity: 1.2, smoothing: 0.8, glow: 1.5, vignette: 0.4, glitch: false, glitchStrength: 0.5, glitchRate: 0.1, bassBoost: 0 },
   currentFormat: 'youtube',
   videoSettings: {
-    fps: 60,
-    bitrate: 12,
-    resolutionScale: 1.0,
+    fps: 30,
+    bitrate: 5,
+    resolutionScale: 0.667,
     renderEngine: 'native',
-    renderMode: 'realtime',
+    renderMode: 'offline',
     codec: 'h264',
-    preset: 'fast',
-    crf: 23,
+    preset: 'ultrafast',
+    crf: 30,
     profile: 'high',
     useWebGL: false,
     threads: typeof navigator !== 'undefined' ? Math.min(navigator.hardwareConcurrency || 4, 8) : 4

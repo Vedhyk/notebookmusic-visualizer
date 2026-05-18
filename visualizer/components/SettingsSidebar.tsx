@@ -480,33 +480,13 @@ export function SettingsSidebar({
                     </div>
 
                     <div className="pt-4 border-t border-white/5 space-y-3">
-                        <Label>Engine Mode</Label>
-                        <div className="flex gap-2">
-                            <button
-                                onClick={() => updateSetting('videoSettings.renderMode', 'realtime')}
-                                className={`flex-1 py-2.5 px-3 rounded-xl text-[10px] font-bold tracking-widest uppercase transition-all ${settings.videoSettings.renderMode === 'realtime'
-                                    ? 'bg-fuchsia-600 text-white shadow-lg shadow-fuchsia-900/20'
-                                    : 'bg-white/5 text-neutral-400 hover:bg-white/10 border border-transparent hover:border-white/5'
-                                    }`}
-                            >
-                                Realtime
-                            </button>
-                            <button
-                                onClick={() => updateSetting('videoSettings.renderMode', 'offline')}
-                                className={`flex-1 py-2.5 px-3 rounded-xl text-[10px] font-bold tracking-widest uppercase transition-all ${settings.videoSettings.renderMode === 'offline'
-                                    ? 'bg-fuchsia-600 text-white shadow-lg shadow-fuchsia-900/20'
-                                    : 'bg-white/5 text-neutral-400 hover:bg-white/10 border border-transparent hover:border-white/5'
-                                    }`}
-                            >
-                                Fast Render
-                            </button>
+                        <Label>Export Engine</Label>
+                        <div className="rounded-xl border border-fuchsia-500/20 bg-fuchsia-600/10 px-3.5 py-3">
+                            <div className="text-xs font-bold text-white uppercase tracking-widest">Optimized MP4 Export</div>
+                            <p className="text-[10px] text-neutral-400 mt-1 leading-relaxed">
+                                Uses offline worker rendering with bounded frame processing for long videos on MacBook Air M1.
+                            </p>
                         </div>
-                        <p className="text-[10px] text-neutral-600 px-1 leading-relaxed italic">
-                            {settings.videoSettings.renderMode === 'offline'
-                                ? '⚡ Fast Render (Worker mode) is up to 10x faster and captures precise frames.'
-                                : '⏱️ Realtime captures the screen during live playback at exact speed.'
-                            }
-                        </p>
                     </div>
 
                     <button
@@ -568,4 +548,3 @@ export function SettingsSidebar({
         </div>
     );
 }
-

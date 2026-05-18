@@ -8,7 +8,7 @@ export function useProjectState() {
     const [settings, setSettings] = useState<AppState>(DEFAULT_STATE);
     const [customPresets, setCustomPresets] = useState<Preset[]>([]);
     const [newPresetName, setNewPresetName] = useState('');
-    const [exportPreset, setExportPreset] = useState('1080p60');
+    const [exportPreset, setExportPreset] = useState('m1safe');
 
     // Core Media State
     const [bgImage, setBgImage] = useState<HTMLImageElement | HTMLVideoElement | null>(null);

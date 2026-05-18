@@ -14,6 +14,14 @@ let totalFrames: number = 0;
 
 let bgImageBitmap: ImageBitmap | null = null;
 let logoImageBitmap: ImageBitmap | null = null;
+let outputFileStream: FileSystemWritableFileStream | null = null;
+
+const closeBitmaps = () => {
+    if (bgImageBitmap) bgImageBitmap.close();
+    if (logoImageBitmap) logoImageBitmap.close();
+    bgImageBitmap = null;
+    logoImageBitmap = null;
+};
 
 self.onmessage = async (e: MessageEvent) => {
     const { type, payload } = e.data;
@@ -42,8 +50,12 @@ self.onmessage = async (e: MessageEvent) => {
 
             // Get the fileStream passed from the main thread
             const fileStream = payload.fileStream;
+            outputFileStream = fileStream || null;
 
-            await encoder.start(currentSettings.videoSettings!, fileStream);
+            await encoder.start(currentSettings.videoSettings!, fileStream, {
+                sampleRate,
+                numberOfChannels: audioChannels
+            });
             // WebCodecsEncoder's start() configures video and audio. 
             // Wait, we need to handle audio encoding. If we pass audioBuffer to worker, we can encode it.
             // But we can't pass AudioBuffer. We must pass raw PCM Float32Array to encode audio!
@@ -91,19 +103,34 @@ self.onmessage = async (e: MessageEvent) => {
             if (!encoder) return;
             const { audioData, sampleRate, numberOfChannels } = payload;
             // audioData is Float32Array[]
-            await encoder.encodeRawAudio(audioData, sampleRate, numberOfChannels);
+            await encoder.encodeRawAudio(audioData, sampleRate);
             self.postMessage({ type: 'AUDIO_ENCODED' });
         }
 
         else if (type === 'FINISH') {
             if (!encoder) return;
             const buffer = await encoder.finish();
+            outputFileStream = null;
             (self as any).postMessage({ type: 'DONE', buffer }, buffer ? [buffer] : []);
 
-            if (bgImageBitmap) bgImageBitmap.close();
-            if (logoImageBitmap) logoImageBitmap.close();
+            closeBitmaps();
+        }
+
+        else if (type === 'CANCEL') {
+            try {
+                await outputFileStream?.abort();
+            } finally {
+                outputFileStream = null;
+                closeBitmaps();
+                self.postMessage({ type: 'CANCELLED' });
+            }
         }
     } catch (err: any) {
+        try {
+            await outputFileStream?.abort();
+        } catch (_) { }
+        outputFileStream = null;
+        closeBitmaps();
         self.postMessage({ type: 'ERROR', error: err.message || 'Worker Error' });
     }
 };

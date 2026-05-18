@@ -1,0 +1,204 @@
+import React from 'react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import App from './App';
+
+vi.mock('@ffmpeg/ffmpeg', () => ({
+    FFmpeg: class {
+        on = vi.fn();
+        load = vi.fn().mockResolvedValue(true);
+        writeFile = vi.fn().mockResolvedValue(true);
+        exec = vi.fn().mockResolvedValue(0);
+        readFile = vi.fn().mockResolvedValue(new Uint8Array());
+    }
+}));
+
+vi.mock('@ffmpeg/util', () => ({
+    fetchFile: vi.fn().mockResolvedValue(new Uint8Array()),
+    toBlobURL: vi.fn().mockResolvedValue('blob:ffmpeg-url'),
+}));
+
+vi.mock('./components/VisualizerCanvas', () => ({
+    VisualizerCanvas: ({ onCanvasReady }: { onCanvasReady: (canvas: HTMLCanvasElement) => void }) => {
+        React.useEffect(() => {
+            onCanvasReady({
+                width: 1920,
+                height: 1080,
+                getContext: vi.fn(() => ({})),
+            } as unknown as HTMLCanvasElement);
+        }, [onCanvasReady]);
+
+        return <div data-testid="visualizer-canvas" />;
+    }
+}));
+
+const createShortAudioBuffer = (): AudioBuffer => {
+    const sampleRate = 44100;
+    const duration = 0.1;
+    const length = Math.floor(sampleRate * duration);
+    const channel = new Float32Array(length);
+
+    for (let i = 0; i < length; i++) {
+        channel[i] = Math.sin((Math.PI * 2 * 220 * i) / sampleRate) * 0.5;
+    }
+
+    return {
+        duration,
+        length,
+        numberOfChannels: 1,
+        sampleRate,
+        getChannelData: vi.fn(() => channel),
+    } as unknown as AudioBuffer;
+};
+
+const installShortAudioContext = () => {
+    class ShortAudioContextMock {
+        state = 'running';
+        currentTime = 0;
+        destination = {};
+
+        createAnalyser() {
+            return {
+                fftSize: 2048,
+                smoothingTimeConstant: 0.8,
+                frequencyBinCount: 1024,
+                connect: vi.fn(),
+                disconnect: vi.fn(),
+                getByteFrequencyData: vi.fn(),
+            };
+        }
+
+        createGain() {
+            return {
+                gain: { value: 1, setValueAtTime: vi.fn() },
+                connect: vi.fn(),
+                disconnect: vi.fn(),
+            };
+        }
+
+        createMediaStreamDestination() {
+            return {
+                stream: new MediaStream(),
+                connect: vi.fn(),
+                disconnect: vi.fn(),
+            };
+        }
+
+        createBufferSource() {
+            return {
+                buffer: null,
+                connect: vi.fn(),
+                disconnect: vi.fn(),
+                start: vi.fn(),
+                stop: vi.fn(),
+                onended: null,
+            };
+        }
+
+        decodeAudioData() {
+            return Promise.resolve(createShortAudioBuffer());
+        }
+
+        resume() {
+            this.state = 'running';
+            return Promise.resolve();
+        }
+
+        suspend() {
+            this.state = 'suspended';
+            return Promise.resolve();
+        }
+    }
+
+    global.AudioContext = ShortAudioContextMock as any;
+    (global as any).webkitAudioContext = ShortAudioContextMock as any;
+};
+
+describe('App export flow', () => {
+    const workerInstances: Array<{ messages: any[], transfers: Transferable[][] }> = [];
+    let fileStreamMock: FileSystemWritableFileStream;
+
+    beforeEach(() => {
+        vi.clearAllMocks();
+        installShortAudioContext();
+        workerInstances.length = 0;
+        fileStreamMock = {
+            close: vi.fn().mockResolvedValue(undefined),
+            abort: vi.fn().mockResolvedValue(undefined),
+        } as unknown as FileSystemWritableFileStream;
+        (window as any).showSaveFilePicker = vi.fn().mockResolvedValue({
+            createWritable: vi.fn().mockResolvedValue(fileStreamMock),
+        });
+
+        class ResponsiveWorkerMock {
+            onmessage: ((event: MessageEvent) => void) | null = null;
+            messages: any[] = [];
+            transfers: Transferable[][] = [];
+            private listeners: Array<(event: MessageEvent) => void> = [];
+
+            constructor() {
+                workerInstances.push({ messages: this.messages, transfers: this.transfers });
+            }
+
+            postMessage = vi.fn((message: any, transfer: Transferable[] = []) => {
+                this.messages.push(message);
+                this.transfers.push(transfer);
+                if (message.type === 'INIT') {
+                    queueMicrotask(() => this.emit({ type: 'INIT_SUCCESS' }));
+                } else if (message.type === 'ENCODE_AUDIO') {
+                    queueMicrotask(() => this.emit({ type: 'AUDIO_ENCODED' }));
+                } else if (message.type === 'RENDER_FRAME') {
+                    queueMicrotask(() => this.emit({ type: 'FRAME_RENDERED', frameNum: message.payload.frameNum }));
+                } else if (message.type === 'FINISH') {
+                    queueMicrotask(() => this.emit({ type: 'DONE', buffer: new ArrayBuffer(0) }));
+                }
+            });
+
+            addEventListener = vi.fn((_type: string, listener: (event: MessageEvent) => void) => {
+                this.listeners.push(listener);
+            });
+
+            removeEventListener = vi.fn((_type: string, listener: (event: MessageEvent) => void) => {
+                this.listeners = this.listeners.filter(existing => existing !== listener);
+            });
+
+            terminate = vi.fn();
+
+            private emit(message: any) {
+                const event = { data: message } as MessageEvent;
+                for (const listener of this.listeners) listener(event);
+                this.onmessage?.(event);
+            }
+        }
+
+        global.Worker = ResponsiveWorkerMock as any;
+    });
+
+    it('loads an audio file and starts offline export frames from the UI', async () => {
+        const { container } = render(<App />);
+        const fileInput = container.querySelector('#f-playlist') as HTMLInputElement;
+        const audioFile = new File([new Uint8Array([1, 2, 3, 4])], 'qa-tone.wav', { type: 'audio/wav' });
+
+        fireEvent.change(fileInput, { target: { files: [audioFile] } });
+
+        await screen.findByText('qa-tone');
+        fireEvent.click(screen.getByText('qa-tone'));
+
+        await waitFor(() => {
+            expect(screen.getByRole('button', { name: /Export MP4/i })).toBeEnabled();
+        });
+
+        expect(screen.queryByRole('button', { name: 'Fast Render' })).not.toBeInTheDocument();
+        fireEvent.click(screen.getByRole('button', { name: /Export MP4/i }));
+
+        await waitFor(() => {
+            expect(workerInstances.length).toBe(1);
+            expect(workerInstances[0].messages.some(message => message.type === 'FINISH')).toBe(true);
+        });
+
+        const frameMessages = workerInstances[0].messages.filter(message => message.type === 'RENDER_FRAME');
+        expect(frameMessages.length).toBeGreaterThan(0);
+        const initIndex = workerInstances[0].messages.findIndex(message => message.type === 'INIT');
+        expect(workerInstances[0].transfers[initIndex]).toContain(fileStreamMock);
+    });
+});

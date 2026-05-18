@@ -8,6 +8,11 @@ import { Muxer, FileSystemWritableFileStreamTarget, ArrayBufferTarget } from 'mp
 import { VideoSettings } from '../types';
 import type { RenderProgress } from './FrameRenderer';
 
+interface AudioEncodingConfig {
+    sampleRate: number;
+    numberOfChannels: number;
+}
+
 export class WebCodecsEncoder {
     private muxer: Muxer<FileSystemWritableFileStreamTarget | ArrayBufferTarget> | null = null;
     private videoEncoder: VideoEncoder | null = null;
@@ -16,6 +21,7 @@ export class WebCodecsEncoder {
     private isConfigured: boolean = false;
     private width: number;
     private height: number;
+    private fileStream: FileSystemWritableFileStream | null = null;
 
     constructor(width: number = 1920, height: number = 1080) {
         this.width = width;
@@ -32,10 +38,11 @@ export class WebCodecsEncoder {
     /**
      * Initialize the encoder session
      */
-    async start(settings: VideoSettings, fileStream?: FileSystemWritableFileStream) {
-        this.width = 1920; // Or from settings if scalable
-        this.height = 1080;
+    async start(settings: VideoSettings, fileStream?: FileSystemWritableFileStream, audioConfig?: AudioEncodingConfig) {
         this.globalTimestampOffset = 0;
+        this.fileStream = fileStream || null;
+        const sampleRate = audioConfig?.sampleRate || 48000;
+        const numberOfChannels = audioConfig?.numberOfChannels || 2;
 
         // 1. Initialize Muxer
         const target = fileStream
@@ -51,10 +58,10 @@ export class WebCodecsEncoder {
             },
             audio: {
                 codec: 'aac',
-                sampleRate: 48000,
-                numberOfChannels: 2
+                sampleRate,
+                numberOfChannels
             },
-            fastStart: 'in-memory',
+            fastStart: false,
             firstTimestampBehavior: 'offset'
         });
 
@@ -82,8 +89,8 @@ export class WebCodecsEncoder {
 
         await this.audioEncoder.configure({
             codec: 'mp4a.40.2',
-            sampleRate: 48000,
-            numberOfChannels: 2,
+            sampleRate,
+            numberOfChannels,
             bitrate: 192_000
         });
 
@@ -254,10 +261,15 @@ export class WebCodecsEncoder {
             result = this.muxer.target.buffer;
         }
 
+        if (this.fileStream) {
+            await this.fileStream.close();
+        }
+
         // Cleanup
         this.videoEncoder = null;
         this.audioEncoder = null;
         this.muxer = null;
+        this.fileStream = null;
         this.isConfigured = false;
 
         return result;

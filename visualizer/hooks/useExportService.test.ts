@@ -30,6 +30,10 @@ global.createImageBitmap = vi.fn().mockResolvedValue({
 } as any);
 
 describe('useExportService', () => {
+    const workerInstances: Array<{ messages: any[], transfers: Transferable[][], emit: (message: any) => void }> = [];
+    let autoAcknowledgeFrames = true;
+    let fileStreamMock: FileSystemWritableFileStream;
+
     const mockProps = {
         settings: DEFAULT_STATE,
         setSettings: vi.fn(),
@@ -60,6 +64,60 @@ describe('useExportService', () => {
 
     beforeEach(() => {
         vi.clearAllMocks();
+        workerInstances.length = 0;
+        autoAcknowledgeFrames = true;
+        fileStreamMock = {
+            close: vi.fn().mockResolvedValue(undefined),
+            abort: vi.fn().mockResolvedValue(undefined),
+        } as unknown as FileSystemWritableFileStream;
+        (window as any).showSaveFilePicker = vi.fn().mockResolvedValue({
+            createWritable: vi.fn().mockResolvedValue(fileStreamMock),
+        });
+        class ResponsiveWorkerMock {
+            onmessage: ((event: MessageEvent) => void) | null = null;
+            messages: any[] = [];
+            transfers: Transferable[][] = [];
+            private listeners: Array<(event: MessageEvent) => void> = [];
+
+            constructor() {
+                workerInstances.push({
+                    messages: this.messages,
+                    transfers: this.transfers,
+                    emit: (message: any) => this.emit(message)
+                });
+            }
+
+            postMessage = vi.fn((message: any, transfer: Transferable[] = []) => {
+                this.messages.push(message);
+                this.transfers.push(transfer);
+                if (message.type === 'INIT') {
+                    queueMicrotask(() => this.emit({ type: 'INIT_SUCCESS' }));
+                } else if (message.type === 'ENCODE_AUDIO') {
+                    queueMicrotask(() => this.emit({ type: 'AUDIO_ENCODED' }));
+                } else if (message.type === 'RENDER_FRAME' && autoAcknowledgeFrames) {
+                    queueMicrotask(() => this.emit({ type: 'FRAME_RENDERED', frameNum: message.payload.frameNum }));
+                } else if (message.type === 'FINISH') {
+                    queueMicrotask(() => this.emit({ type: 'DONE', buffer: new ArrayBuffer(0) }));
+                }
+            });
+
+            addEventListener = vi.fn((_type: string, listener: (event: MessageEvent) => void) => {
+                this.listeners.push(listener);
+            });
+
+            removeEventListener = vi.fn((_type: string, listener: (event: MessageEvent) => void) => {
+                this.listeners = this.listeners.filter(existing => existing !== listener);
+            });
+
+            terminate = vi.fn();
+
+            private emit(message: any) {
+                const event = { data: message } as MessageEvent;
+                for (const listener of this.listeners) listener(event);
+                this.onmessage?.(event);
+            }
+        }
+        global.Worker = ResponsiveWorkerMock as any;
     });
 
     it('should initialize with default states', () => {
@@ -87,26 +145,128 @@ describe('useExportService', () => {
 
     it('should handle offline render flow (simplified)', async () => {
         // This test is complex due to Workers and Promises within the hook.
-        // We test that it initiates the process and sets rendering state.
+        // We test that it initiates the worker pipeline.
         const { result } = renderHook(() => useExportService(mockProps as any));
 
-        // We don't await the whole thing here because it involves internal promises
-        // and worker message handlers that are hard to trigger synchronously in this test.
-        // But we can check if it starts.
+        await act(async () => {
+            await result.current.startOfflineRender();
+        });
+
+        expect(workerInstances).toHaveLength(1);
+        expect(workerInstances[0].messages.some(message => message.type === 'INIT')).toBe(true);
+    });
+
+    it('transfers the file stream to the worker during offline initialization', async () => {
+        const { result } = renderHook(() => useExportService(mockProps as any));
 
         await act(async () => {
-            // We expect this to start but maybe not finish due to worker mocks
-            result.current.startOfflineRender().catch(() => { });
+            await result.current.startOfflineRender();
         });
 
-        expect(result.current.isRendering).toBe(true);
+        const initIndex = workerInstances[0].messages.findIndex(message => message.type === 'INIT');
+        expect(initIndex).toBeGreaterThanOrEqual(0);
+        expect(workerInstances[0].transfers[initIndex]).toContain(fileStreamMock);
+        expect(fileStreamMock.close).not.toHaveBeenCalled();
+    });
 
+    it('transfers copied audio channel buffers to the worker without cloning them', async () => {
+        const { result } = renderHook(() => useExportService(mockProps as any));
 
-        // Cleanup
+        await act(async () => {
+            await result.current.startOfflineRender();
+        });
+
+        const audioIndex = workerInstances[0].messages.findIndex(message => message.type === 'ENCODE_AUDIO');
+        const audioMessage = workerInstances[0].messages[audioIndex];
+
+        expect(audioIndex).toBeGreaterThanOrEqual(0);
+        expect(workerInstances[0].transfers[audioIndex]).toHaveLength(2);
+        expect(workerInstances[0].transfers[audioIndex][0]).toBe(audioMessage.payload.audioData[0].buffer);
+        expect(workerInstances[0].transfers[audioIndex][1]).toBe(audioMessage.payload.audioData[1].buffer);
+    });
+
+    it('queues each frame during offline render', async () => {
+        const settings = {
+            ...DEFAULT_STATE,
+            videoSettings: {
+                ...DEFAULT_STATE.videoSettings,
+                fps: 4,
+                renderMode: 'offline' as const,
+            }
+        };
+        const { result } = renderHook(() => useExportService({ ...mockProps, settings } as any));
+
+        await act(async () => {
+            await result.current.startOfflineRender();
+        });
+
+        expect(workerInstances).toHaveLength(1);
+        const frameMessages = workerInstances[0].messages.filter(message => message.type === 'RENDER_FRAME');
+        expect(frameMessages).toHaveLength(4);
+        expect(frameMessages.map(message => message.payload.frameNum)).toEqual([0, 1, 2, 3]);
+    });
+
+    it('waits for each offline frame before queuing the next one', async () => {
+        autoAcknowledgeFrames = false;
+        const settings = {
+            ...DEFAULT_STATE,
+            videoSettings: {
+                ...DEFAULT_STATE.videoSettings,
+                fps: 4,
+                renderMode: 'offline' as const,
+            }
+        };
+        const { result } = renderHook(() => useExportService({ ...mockProps, settings } as any));
+
+        let renderPromise: Promise<void>;
         act(() => {
-            result.current.cancelOfflineRender();
+            renderPromise = result.current.startOfflineRender();
         });
-        expect(result.current.isRendering).toBe(false);
+
+        await vi.waitFor(() => {
+            const frameMessages = workerInstances[0]?.messages.filter(message => message.type === 'RENDER_FRAME') || [];
+            expect(frameMessages).toHaveLength(1);
+        });
+
+        expect(workerInstances[0].messages.filter(message => message.type === 'FINISH')).toHaveLength(0);
+
+        act(() => {
+            workerInstances[0].emit({ type: 'FRAME_RENDERED', frameNum: 0 });
+        });
+
+        await vi.waitFor(() => {
+            const frameMessages = workerInstances[0].messages.filter(message => message.type === 'RENDER_FRAME');
+            expect(frameMessages).toHaveLength(2);
+        });
+
+        act(() => {
+            workerInstances[0].emit({ type: 'FRAME_RENDERED', frameNum: 1 });
+        });
+
+        await vi.waitFor(() => {
+            const frameMessages = workerInstances[0].messages.filter(message => message.type === 'RENDER_FRAME');
+            expect(frameMessages).toHaveLength(3);
+        });
+
+        act(() => {
+            workerInstances[0].emit({ type: 'FRAME_RENDERED', frameNum: 2 });
+        });
+
+        await vi.waitFor(() => {
+            const frameMessages = workerInstances[0].messages.filter(message => message.type === 'RENDER_FRAME');
+            expect(frameMessages).toHaveLength(4);
+        });
+
+        act(() => {
+            workerInstances[0].emit({ type: 'FRAME_RENDERED', frameNum: 3 });
+        });
+
+        await act(async () => {
+            await renderPromise!;
+        });
+
+        expect(workerInstances[0].messages.filter(message => message.type === 'RENDER_FRAME')).toHaveLength(4);
+        expect(workerInstances[0].messages.filter(message => message.type === 'FINISH')).toHaveLength(1);
     });
 
     it('should handle preview download', () => {
@@ -132,4 +292,3 @@ describe('useExportService', () => {
         document.createElement = originalCreateElement;
     });
 });
-

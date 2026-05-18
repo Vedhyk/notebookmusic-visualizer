@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect, MutableRefObject } from 'react';
+import React, { useState, useRef, MutableRefObject } from 'react';
 import { AppState, LyricLine } from '../types';
 import { FrameRenderer } from '../lib/FrameRenderer';
 import { FFmpeg } from '@ffmpeg/ffmpeg';
@@ -66,6 +66,9 @@ export function useExportService({
 
     const frameRendererRef = useRef<FrameRenderer | null>(null);
     const videoEncoderRef = useRef<any>(null);
+    const offlineWorkerRef = useRef<Worker | null>(null);
+    const offlineFileStreamRef = useRef<FileSystemWritableFileStream | null>(null);
+    const offlineRenderCancelledRef = useRef(false);
 
     const loadFfmpeg = async () => {
         try {
@@ -81,10 +84,6 @@ export function useExportService({
             console.error("FFMPEG LOAD ERROR", error);
         }
     };
-
-    useEffect(() => {
-        loadFfmpeg();
-    }, []);
 
     const transcodeToMp4 = async (inputBlob: Blob): Promise<Blob | null> => {
         if (!(window as any).SharedArrayBuffer) return null;
@@ -207,6 +206,7 @@ export function useExportService({
         if (!canvasRef.current || !audioCtx || !audioBuffer) return;
 
         try {
+            offlineRenderCancelledRef.current = false;
             setIsRendering(true);
             setOfflineRenderProgress({
                 currentFrame: 0,
@@ -232,6 +232,7 @@ export function useExportService({
 
             // 1. Create Export Worker
             const worker = new Worker(new URL('../lib/ExportWorker.ts', import.meta.url), { type: 'module' });
+            offlineWorkerRef.current = worker;
 
             // 2. Prepare Bitmaps from existing elements
             let bgBitmap: ImageBitmap | null = null;
@@ -267,20 +268,27 @@ export function useExportService({
 
                     // Create a writable stream to the user's hard drive
                     fileStream = await fileHandle.createWritable();
+                    offlineFileStreamRef.current = fileStream;
                 } else {
                     console.warn("FileSystem API not supported. Falling back to in-memory rendering.");
                 }
             } catch (e) {
                 // User cancelled the save dialog
                 console.log("User cancelled save", e);
+                worker.terminate();
+                offlineWorkerRef.current = null;
+                offlineRenderCancelledRef.current = true;
                 setOfflineRenderProgress(null);
                 setIsRendering(false);
-                await resume();
                 return;
             }
 
             // 4. Prepare OffscreenCanvas
             const offscreen = new OffscreenCanvas(width, height);
+            const initTransfer: Transferable[] = [offscreen];
+            if (fileStream) {
+                initTransfer.push(fileStream as unknown as Transferable);
+            }
 
             // 5. Send INIT
             worker.postMessage({
@@ -296,9 +304,9 @@ export function useExportService({
                     logoImageBitmap: logoBitmap,
                     sampleRate: audioBuffer.sampleRate,
                     audioChannels: audioBuffer.numberOfChannels,
-                    fileStream // Pass the stream directly to the worker!
+                    fileStream
                 }
-            }, [offscreen]); // We don't need to add fileStream to transferable array in Chrome 105+
+            }, initTransfer);
 
 
             await new Promise<void>((resolve, reject) => {
@@ -316,9 +324,12 @@ export function useExportService({
 
             // 5. Send Audio Data for encoding
             const channels = audioBuffer.numberOfChannels;
-            const audioData = [];
+            const audioData: Float32Array[] = [];
+            const audioTransfer: Transferable[] = [];
             for (let i = 0; i < channels; i++) {
-                audioData.push(audioBuffer.getChannelData(i).slice()); // copy to avoid detaching source buffer
+                const channelCopy = audioBuffer.getChannelData(i).slice(); // copy to avoid detaching source buffer
+                audioData.push(channelCopy);
+                audioTransfer.push(channelCopy.buffer);
             }
 
             worker.postMessage({
@@ -328,7 +339,7 @@ export function useExportService({
                     sampleRate: audioBuffer.sampleRate,
                     numberOfChannels: channels
                 }
-            });
+            }, audioTransfer);
 
             await new Promise<void>((resolve, reject) => {
                 const handler = (e: MessageEvent) => {
@@ -345,7 +356,7 @@ export function useExportService({
             let framesRendered = 0;
 
             // We handle progress updates via messages
-            worker.onmessage = (e) => {
+            worker.onmessage = async (e) => {
                 if (e.data.type === 'FRAME_RENDERED') {
                     framesRendered++;
                     if (framesRendered % 15 === 0 || framesRendered === totalFrames) {
@@ -363,14 +374,8 @@ export function useExportService({
                         });
                     }
                 } else if (e.data.type === 'DONE') {
-                    // Close the physical file correctly if using FileSystem API
                     if (fileStream) {
-                        try {
-                            fileStream.close();
-                            alert('Video saved successfully! ✅');
-                        } catch (err) {
-                            console.error("Error closing file stream", err);
-                        }
+                        alert('Video saved successfully! ✅');
                     } else if (e.data.buffer) {
                         // Fallback: Download the buffer generated in memory
                         const blob = new Blob([e.data.buffer], { type: 'video/mp4' });
@@ -386,58 +391,120 @@ export function useExportService({
                     }
 
                     worker.terminate();
+                    offlineWorkerRef.current = null;
+                    offlineFileStreamRef.current = null;
                     setOfflineRenderProgress(null);
                     setIsRendering(false);
+                } else if (e.data.type === 'CANCELLED') {
+                    worker.terminate();
+                    offlineWorkerRef.current = null;
+                    offlineFileStreamRef.current = null;
                 } else if (e.data.type === 'ERROR') {
                     console.error("Worker error:", e.data.error);
 
-                    try {
-                        if (fileStream) fileStream.close();
-                    } catch (err) { }
-
                     alert("Export Error: " + e.data.error);
                     worker.terminate();
+                    offlineWorkerRef.current = null;
+                    offlineFileStreamRef.current = null;
                     setOfflineRenderProgress(null);
                     setIsRendering(false);
                 }
             };
 
-            // Feed FFT data loop
-            for (let frameNum = 0; frameNum < totalFrames; frameNum++) {
-                if (!isRendering) break; // Check for cancellation
+            const renderWorkerFrame = (
+                frameNum: number,
+                timestamp: number,
+                frequencyData: Uint8Array
+            ) => new Promise<void>((resolve, reject) => {
+                let settled = false;
+                let cancelCheck: number | undefined;
 
-                const timestamp = frameNum / fps;
+                const cleanup = () => {
+                    if (settled) return;
+                    settled = true;
+                    worker.removeEventListener('message', handler);
+                    if (cancelCheck !== undefined) clearInterval(cancelCheck);
+                };
 
-                // This yields to main thread, preventing UI freeze!
-                const freqData = await frameRendererRef.current.getFrequencyDataForTime(timestamp);
+                const handler = (e: MessageEvent) => {
+                    if (e.data.type === 'FRAME_RENDERED' && e.data.frameNum === frameNum) {
+                        cleanup();
+                        resolve();
+                    } else if (e.data.type === 'ERROR') {
+                        cleanup();
+                        reject(new Error(e.data.error));
+                    }
+                };
 
-                // We send a copy of freqData to be extremely safe, though postMessage clones anyway
-                const freqDataCopy = new Uint8Array(freqData || new Uint8Array(1024));
+                worker.addEventListener('message', handler);
+                cancelCheck = window.setInterval(() => {
+                    if (offlineRenderCancelledRef.current) {
+                        cleanup();
+                        resolve();
+                    }
+                }, 50);
 
                 worker.postMessage({
                     type: 'RENDER_FRAME',
                     payload: {
                         frameNum,
                         timestamp,
-                        frequencyData: freqDataCopy
+                        frequencyData
                     }
-                }, [freqDataCopy.buffer]); // Transfer buffer for speed
+                }, [frequencyData.buffer]);
+            });
+
+            // Feed FFT data loop
+            for (let frameNum = 0; frameNum < totalFrames; frameNum++) {
+                if (offlineRenderCancelledRef.current) break;
+
+                const timestamp = frameNum / fps;
+
+                // This yields to main thread, preventing UI freeze!
+                const freqData = await frameRendererRef.current.getFrequencyDataForTime(timestamp);
+
+                if (offlineRenderCancelledRef.current) break;
+
+                // We send a copy of freqData to be extremely safe, though postMessage clones anyway
+                const freqDataCopy = new Uint8Array(freqData || new Uint8Array(1024));
+
+                await renderWorkerFrame(frameNum, timestamp, freqDataCopy);
             }
 
             // Signal finish
-            worker.postMessage({ type: 'FINISH' });
+            if (!offlineRenderCancelledRef.current) {
+                worker.postMessage({ type: 'FINISH' });
+            }
 
         } catch (error) {
             console.error('Offline render failed:', error);
             alert('Offline rendering failed: ' + error);
             setOfflineRenderProgress(null);
             setIsRendering(false);
+            offlineWorkerRef.current?.terminate();
+            offlineWorkerRef.current = null;
+            try {
+                await offlineFileStreamRef.current?.abort();
+            } catch (_) { }
+            offlineFileStreamRef.current = null;
         } finally {
             await resume();
         }
     };
 
     const cancelOfflineRender = () => {
+        offlineRenderCancelledRef.current = true;
+        const worker = offlineWorkerRef.current;
+        if (worker) {
+            worker.postMessage({ type: 'CANCEL' });
+            window.setTimeout(() => {
+                if (offlineWorkerRef.current === worker) {
+                    worker.terminate();
+                    offlineWorkerRef.current = null;
+                }
+            }, 1000);
+        }
+        offlineFileStreamRef.current = null;
         setOfflineRenderProgress(null);
         setOfflinePreviewFrame(null);
         setIsRendering(false);
