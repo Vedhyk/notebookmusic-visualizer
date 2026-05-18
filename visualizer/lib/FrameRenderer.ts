@@ -77,7 +77,7 @@ export interface RenderProgress {
     percentage: number;
     fps: number; // Rendering speed (frames per second)
     estimatedSeconds: number;
-    phase: 'capturing' | 'encoding' | 'finalizing';
+    phase: 'audio' | 'capturing' | 'encoding' | 'finalizing';
 }
 
 export interface FrameData {

@@ -147,6 +147,8 @@ describe('App export flow', () => {
                     queueMicrotask(() => this.emit({ type: 'INIT_SUCCESS' }));
                 } else if (message.type === 'ENCODE_AUDIO') {
                     queueMicrotask(() => this.emit({ type: 'AUDIO_ENCODED' }));
+                } else if (message.type === 'ENCODE_AUDIO_CHUNK') {
+                    queueMicrotask(() => this.emit({ type: 'AUDIO_CHUNK_ENCODED', chunkIndex: message.payload.chunkIndex }));
                 } else if (message.type === 'RENDER_FRAME') {
                     queueMicrotask(() => this.emit({ type: 'FRAME_RENDERED', frameNum: message.payload.frameNum }));
                 } else if (message.type === 'FINISH') {

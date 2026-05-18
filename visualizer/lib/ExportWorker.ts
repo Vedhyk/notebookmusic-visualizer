@@ -56,9 +56,6 @@ self.onmessage = async (e: MessageEvent) => {
                 sampleRate,
                 numberOfChannels: audioChannels
             });
-            // WebCodecsEncoder's start() configures video and audio. 
-            // Wait, we need to handle audio encoding. If we pass audioBuffer to worker, we can encode it.
-            // But we can't pass AudioBuffer. We must pass raw PCM Float32Array to encode audio!
 
             self.postMessage({ type: 'INIT_SUCCESS' });
         }
@@ -88,10 +85,6 @@ self.onmessage = async (e: MessageEvent) => {
                 duration: (1 / currentSettings.videoSettings!.fps) * 1_000_000
             });
 
-            // Feed to encoder
-            // We need to slightly modify WebCodecsEncoder to accept external VideoFrames directly, 
-            // or we just call the internal videoEncoder directly if we expose it.
-            // Let's use an addVideoFrame method that we will add to WebCodecsEncoder
             await encoder.addVideoFrame(videoFrame);
 
             // Tell main thread we finished this frame so it can update progress
@@ -101,10 +94,17 @@ self.onmessage = async (e: MessageEvent) => {
         else if (type === 'ENCODE_AUDIO') {
             // Main thread sends the raw PCM audio data separately so we can multiplex it into the MP4
             if (!encoder) return;
-            const { audioData, sampleRate, numberOfChannels } = payload;
+            const { audioData, sampleRate, startTime } = payload;
             // audioData is Float32Array[]
-            await encoder.encodeRawAudio(audioData, sampleRate);
+            await encoder.encodeRawAudio(audioData, sampleRate, startTime || 0);
             self.postMessage({ type: 'AUDIO_ENCODED' });
+        }
+
+        else if (type === 'ENCODE_AUDIO_CHUNK') {
+            if (!encoder) return;
+            const { audioData, sampleRate, startTime, chunkIndex } = payload;
+            await encoder.encodeRawAudio(audioData, sampleRate, startTime || 0);
+            self.postMessage({ type: 'AUDIO_CHUNK_ENCODED', chunkIndex });
         }
 
         else if (type === 'FINISH') {

@@ -4,6 +4,8 @@ import { FrameRenderer } from '../lib/FrameRenderer';
 import { FFmpeg } from '@ffmpeg/ffmpeg';
 import { fetchFile, toBlobURL } from '@ffmpeg/util';
 
+const AUDIO_TRANSFER_CHUNK_SECONDS = 10;
+
 export interface UseExportServiceProps {
     settings: AppState;
     setSettings: React.Dispatch<React.SetStateAction<AppState>>;
@@ -56,7 +58,7 @@ export function useExportService({
     const [previewBlob, setPreviewBlob] = useState<Blob | null>(null);
 
     // Offline Render State
-    const [offlineRenderProgress, setOfflineRenderProgress] = useState<{ currentFrame: number, totalFrames: number, percentage: number, fps: number, estimatedSeconds: number, phase: 'capturing' | 'encoding' | 'muxing' } | null>(null);
+    const [offlineRenderProgress, setOfflineRenderProgress] = useState<{ currentFrame: number, totalFrames: number, percentage: number, fps: number, estimatedSeconds: number, phase: 'audio' | 'capturing' | 'encoding' | 'finalizing' } | null>(null);
     const [offlinePreviewFrame, setOfflinePreviewFrame] = useState<string | null>(null);
     const [offlineData, setOfflineData] = useState<Uint8Array | null>(null);
 
@@ -214,7 +216,7 @@ export function useExportService({
                 percentage: 0,
                 fps: 0,
                 estimatedSeconds: 0,
-                phase: 'encoding'
+                phase: 'audio'
             });
 
             await suspend();
@@ -322,34 +324,60 @@ export function useExportService({
                 worker.addEventListener('message', handler);
             });
 
-            // 5. Send Audio Data for encoding
+            // 5. Send Audio Data for encoding in bounded chunks.
             const channels = audioBuffer.numberOfChannels;
-            const audioData: Float32Array[] = [];
-            const audioTransfer: Transferable[] = [];
-            for (let i = 0; i < channels; i++) {
-                const channelCopy = audioBuffer.getChannelData(i).slice(); // copy to avoid detaching source buffer
-                audioData.push(channelCopy);
-                audioTransfer.push(channelCopy.buffer);
-            }
+            const totalAudioSamples = audioBuffer.length || Math.ceil(duration * audioBuffer.sampleRate);
+            const audioChunkSamples = Math.max(1, Math.floor(audioBuffer.sampleRate * AUDIO_TRANSFER_CHUNK_SECONDS));
+            const totalAudioChunks = Math.max(1, Math.ceil(totalAudioSamples / audioChunkSamples));
 
-            worker.postMessage({
-                type: 'ENCODE_AUDIO',
-                payload: {
-                    audioData,
-                    sampleRate: audioBuffer.sampleRate,
-                    numberOfChannels: channels
+            const encodeAudioChunk = (chunkIndex: number, startSample: number, endSample: number) => new Promise<void>((resolve, reject) => {
+                const audioData: Float32Array[] = [];
+                const audioTransfer: Transferable[] = [];
+
+                for (let channel = 0; channel < channels; channel++) {
+                    const channelCopy = audioBuffer.getChannelData(channel).slice(startSample, endSample);
+                    audioData.push(channelCopy);
+                    audioTransfer.push(channelCopy.buffer);
                 }
-            }, audioTransfer);
 
-            await new Promise<void>((resolve, reject) => {
                 const handler = (e: MessageEvent) => {
-                    if (e.data.type === 'AUDIO_ENCODED') {
+                    if (e.data.type === 'AUDIO_CHUNK_ENCODED' && e.data.chunkIndex === chunkIndex) {
                         worker.removeEventListener('message', handler);
                         resolve();
+                    } else if (e.data.type === 'ERROR') {
+                        worker.removeEventListener('message', handler);
+                        reject(new Error(e.data.error));
                     }
                 };
+
                 worker.addEventListener('message', handler);
+                worker.postMessage({
+                    type: 'ENCODE_AUDIO_CHUNK',
+                    payload: {
+                        audioData,
+                        sampleRate: audioBuffer.sampleRate,
+                        numberOfChannels: channels,
+                        startTime: startSample / audioBuffer.sampleRate,
+                        chunkIndex,
+                        totalChunks: totalAudioChunks
+                    }
+                }, audioTransfer);
             });
+
+            for (let chunkIndex = 0, startSample = 0; startSample < totalAudioSamples; chunkIndex++, startSample += audioChunkSamples) {
+                if (offlineRenderCancelledRef.current) break;
+
+                const endSample = Math.min(totalAudioSamples, startSample + audioChunkSamples);
+                await encodeAudioChunk(chunkIndex, startSample, endSample);
+                setOfflineRenderProgress({
+                    currentFrame: chunkIndex + 1,
+                    totalFrames: totalAudioChunks,
+                    percentage: ((chunkIndex + 1) / totalAudioChunks) * 5,
+                    fps: 0,
+                    estimatedSeconds: 0,
+                    phase: 'audio'
+                });
+            }
 
             // 6. Generate frames and feed frequency data to worker
             const startTime = performance.now();
@@ -367,7 +395,7 @@ export function useExportService({
                         setOfflineRenderProgress({
                             currentFrame: framesRendered,
                             totalFrames,
-                            percentage: (framesRendered / totalFrames) * 100,
+                            percentage: 5 + (framesRendered / totalFrames) * 95,
                             fps: renderFps,
                             estimatedSeconds: remaining,
                             phase: 'encoding'
@@ -473,6 +501,14 @@ export function useExportService({
 
             // Signal finish
             if (!offlineRenderCancelledRef.current) {
+                setOfflineRenderProgress({
+                    currentFrame: totalFrames,
+                    totalFrames,
+                    percentage: 100,
+                    fps: 0,
+                    estimatedSeconds: 0,
+                    phase: 'finalizing'
+                });
                 worker.postMessage({ type: 'FINISH' });
             }
 

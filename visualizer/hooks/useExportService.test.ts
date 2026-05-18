@@ -94,6 +94,8 @@ describe('useExportService', () => {
                     queueMicrotask(() => this.emit({ type: 'INIT_SUCCESS' }));
                 } else if (message.type === 'ENCODE_AUDIO') {
                     queueMicrotask(() => this.emit({ type: 'AUDIO_ENCODED' }));
+                } else if (message.type === 'ENCODE_AUDIO_CHUNK') {
+                    queueMicrotask(() => this.emit({ type: 'AUDIO_CHUNK_ENCODED', chunkIndex: message.payload.chunkIndex }));
                 } else if (message.type === 'RENDER_FRAME' && autoAcknowledgeFrames) {
                     queueMicrotask(() => this.emit({ type: 'FRAME_RENDERED', frameNum: message.payload.frameNum }));
                 } else if (message.type === 'FINISH') {
@@ -176,13 +178,67 @@ describe('useExportService', () => {
             await result.current.startOfflineRender();
         });
 
-        const audioIndex = workerInstances[0].messages.findIndex(message => message.type === 'ENCODE_AUDIO');
+        const audioIndex = workerInstances[0].messages.findIndex(message => message.type === 'ENCODE_AUDIO_CHUNK');
         const audioMessage = workerInstances[0].messages[audioIndex];
 
         expect(audioIndex).toBeGreaterThanOrEqual(0);
         expect(workerInstances[0].transfers[audioIndex]).toHaveLength(2);
         expect(workerInstances[0].transfers[audioIndex][0]).toBe(audioMessage.payload.audioData[0].buffer);
         expect(workerInstances[0].transfers[audioIndex][1]).toBe(audioMessage.payload.audioData[1].buffer);
+    });
+
+    it('streams long audio to the worker in bounded chunks', async () => {
+        const sampleRate = 44100;
+        const duration = 25;
+        const length = sampleRate * duration;
+        const channelData = [
+            new Float32Array(length),
+            new Float32Array(length),
+        ];
+        const longAudioBuffer = {
+            duration,
+            length,
+            sampleRate,
+            numberOfChannels: 2,
+            getChannelData: vi.fn((channel: number) => channelData[channel])
+        };
+        const settings = {
+            ...DEFAULT_STATE,
+            videoSettings: {
+                ...DEFAULT_STATE.videoSettings,
+                fps: 1,
+                renderMode: 'offline' as const,
+            }
+        };
+        const { result } = renderHook(() => useExportService({
+            ...mockProps,
+            settings,
+            audioBuffer: longAudioBuffer,
+            durationRef: { current: duration },
+        } as any));
+
+        await act(async () => {
+            await result.current.startOfflineRender();
+        });
+
+        const legacyAudioMessages = workerInstances[0].messages.filter(message => message.type === 'ENCODE_AUDIO');
+        const chunkMessages = workerInstances[0].messages.filter(message => message.type === 'ENCODE_AUDIO_CHUNK');
+
+        expect(legacyAudioMessages).toHaveLength(0);
+        expect(chunkMessages).toHaveLength(3);
+        expect(chunkMessages.map(message => message.payload.startTime)).toEqual([0, 10, 20]);
+        expect(chunkMessages.map(message => message.payload.chunkIndex)).toEqual([0, 1, 2]);
+        expect(chunkMessages[0].payload.audioData[0]).toHaveLength(sampleRate * 10);
+        expect(chunkMessages[1].payload.audioData[0]).toHaveLength(sampleRate * 10);
+        expect(chunkMessages[2].payload.audioData[0]).toHaveLength(sampleRate * 5);
+
+        for (const message of chunkMessages) {
+            const messageIndex = workerInstances[0].messages.indexOf(message);
+            expect(workerInstances[0].transfers[messageIndex]).toEqual([
+                message.payload.audioData[0].buffer,
+                message.payload.audioData[1].buffer,
+            ]);
+        }
     });
 
     it('queues each frame during offline render', async () => {
@@ -219,13 +275,12 @@ describe('useExportService', () => {
         const { result } = renderHook(() => useExportService({ ...mockProps, settings } as any));
 
         let renderPromise: Promise<void>;
-        act(() => {
+        await act(async () => {
             renderPromise = result.current.startOfflineRender();
-        });
-
-        await vi.waitFor(() => {
-            const frameMessages = workerInstances[0]?.messages.filter(message => message.type === 'RENDER_FRAME') || [];
-            expect(frameMessages).toHaveLength(1);
+            await vi.waitFor(() => {
+                const frameMessages = workerInstances[0]?.messages.filter(message => message.type === 'RENDER_FRAME') || [];
+                expect(frameMessages).toHaveLength(1);
+            });
         });
 
         expect(workerInstances[0].messages.filter(message => message.type === 'FINISH')).toHaveLength(0);

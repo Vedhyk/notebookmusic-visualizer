@@ -21,11 +21,17 @@ export const RenderProgressModal: React.FC<RenderProgressModalProps> = ({
 
     const getPhaseText = (phase: RenderProgress['phase']): string => {
         switch (phase) {
+            case 'audio': return 'Preparing Audio';
             case 'capturing': return 'Capturing Frames';
             case 'encoding': return 'Encoding Video';
             case 'finalizing': return 'Finalizing';
             default: return 'Processing';
         }
+    };
+
+    const getProgressUnit = (phase: RenderProgress['phase']): string => {
+        if (phase === 'audio') return 'Audio chunk';
+        return 'Frame';
     };
 
     return (
@@ -61,7 +67,7 @@ export const RenderProgressModal: React.FC<RenderProgressModalProps> = ({
                     </div>
 
                     <div className="flex justify-between items-center mt-2 text-xs text-neutral-500">
-                        <span>Frame {progress.currentFrame.toLocaleString()} / {progress.totalFrames.toLocaleString()}</span>
+                        <span>{getProgressUnit(progress.phase)} {progress.currentFrame.toLocaleString()} / {progress.totalFrames.toLocaleString()}</span>
                         <span>ETA: {formatTime(progress.estimatedSeconds)}</span>
                     </div>
                 </div>
@@ -95,7 +101,7 @@ export const RenderProgressModal: React.FC<RenderProgressModalProps> = ({
                         </div>
                     </div>
                     <div className="bg-[#13111c] rounded-lg p-3 text-center">
-                        <div className="text-xs text-neutral-500 mb-1">Current Frame</div>
+                        <div className="text-xs text-neutral-500 mb-1">{progress.phase === 'audio' ? 'Current Chunk' : 'Current Frame'}</div>
                         <div className="text-sm font-bold text-white">
                             {progress.currentFrame.toLocaleString()}
                         </div>
