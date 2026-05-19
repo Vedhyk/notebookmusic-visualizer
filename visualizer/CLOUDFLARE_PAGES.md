@@ -10,6 +10,7 @@ Recommended root-repo setup:
 - Root directory: `/`
 - Build command: `npm run build`
 - Build output directory: `dist`
+- Deploy command: leave blank
 - Node.js version: `22`
 
 Alternative subdirectory setup:
@@ -18,7 +19,10 @@ Alternative subdirectory setup:
 - Root directory: `visualizer`
 - Build command: `npm run build`
 - Build output directory: `dist`
+- Deploy command: leave blank
 - Node.js version: `22`
+
+Do not use `npx wrangler deploy` as the deploy command for this Pages project. That command is for Workers deploys and will fail before the static Vite output is uploaded. For manual Pages direct upload from your computer, use `npm run deploy:pages`.
 
 ## Notes
 
