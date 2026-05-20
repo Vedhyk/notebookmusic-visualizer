@@ -22,7 +22,7 @@ export const RenderProgressModal: React.FC<RenderProgressModalProps> = ({
     const getPhaseText = (phase: RenderProgress['phase']): string => {
         switch (phase) {
             case 'audio': return 'Preparing Audio';
-            case 'capturing': return 'Capturing Frames';
+            case 'capturing': return 'Rendering Frames';
             case 'encoding': return 'Encoding Video';
             case 'finalizing': return 'Finalizing';
             default: return 'Processing';

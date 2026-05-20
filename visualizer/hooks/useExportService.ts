@@ -288,6 +288,10 @@ export function useExportService({
 
             let framesRendered = 0;
             let frameRenderStartTime = 0;
+            let finishRender: (() => void) | null = null;
+            const finishPromise = new Promise<void>((resolve) => {
+                finishRender = resolve;
+            });
 
             // 4. Prepare OffscreenCanvas
             const offscreen = new OffscreenCanvas(width, height);
@@ -313,6 +317,7 @@ export function useExportService({
                         offlineWorkerRef.current = null;
                         setOfflineRenderProgress(null);
                         setIsRendering(false);
+                        finishRender?.();
                     }
                 } else if (e.data.type === 'FRAME_RENDERED') {
                     framesRendered++;
@@ -327,7 +332,7 @@ export function useExportService({
                             percentage: 5 + (framesRendered / totalFrames) * 95,
                             fps: renderFps,
                             estimatedSeconds: remaining,
-                            phase: 'encoding'
+                            phase: 'capturing'
                         });
                     }
                 } else if (e.data.type === 'DONE') {
@@ -353,6 +358,7 @@ export function useExportService({
                     offlineWorkerRef.current = null;
                     setOfflineRenderProgress(null);
                     setIsRendering(false);
+                    finishRender?.();
                 } else if (e.data.type === 'CANCELLED') {
                     try {
                         await offlineWriteBridgeRef.current?.abort();
@@ -360,6 +366,7 @@ export function useExportService({
                     worker.terminate();
                     offlineWorkerRef.current = null;
                     offlineWriteBridgeRef.current = null;
+                    finishRender?.();
                 } else if (e.data.type === 'ERROR') {
                     console.error("Worker error:", e.data.error);
 
@@ -372,6 +379,7 @@ export function useExportService({
                     offlineWriteBridgeRef.current = null;
                     setOfflineRenderProgress(null);
                     setIsRendering(false);
+                    finishRender?.();
                 }
             };
 
@@ -537,6 +545,7 @@ export function useExportService({
                     phase: 'finalizing'
                 });
                 worker.postMessage({ type: 'FINISH' });
+                await finishPromise;
             }
 
         } catch (error) {
