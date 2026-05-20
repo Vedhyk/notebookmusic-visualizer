@@ -31,4 +31,19 @@ describe('AudioFrequencyAnalyzer', () => {
 
         expect(Math.max(...analyzer.getFrequencyDataForTime(0.5))).toBe(0);
     });
+
+    it('precomputes compact frame data and releases raw audio chunks', () => {
+        const sampleRate = 44100;
+        const channel = new Float32Array(sampleRate).fill(0.5);
+        const analyzer = new AudioFrequencyAnalyzer();
+
+        analyzer.addChunk([channel], sampleRate, 0);
+        analyzer.precomputeFramesUntil(1, 4, 4);
+        analyzer.releaseAudioChunks();
+
+        expect(analyzer.getRetainedAudioChunkCount()).toBe(0);
+        expect(analyzer.getPrecomputedFrameCount()).toBe(4);
+        expect(Math.max(...analyzer.getFrequencyDataForFrame(2, 0.5))).toBeGreaterThan(0);
+        expect(analyzer.getPrecomputedFrameCount()).toBe(3);
+    });
 });

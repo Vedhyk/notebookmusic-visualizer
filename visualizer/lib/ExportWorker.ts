@@ -74,7 +74,7 @@ const renderAndEncodeFrame = async (
     frequencyData?: Uint8Array
 ) => {
     if (!renderer || !ctx || !encoder || !currentSettings || !offscreenCanvas) return;
-    const analyzedFrequencyData = frequencyData || analyzer?.getFrequencyDataForTime(timestamp) || null;
+    const analyzedFrequencyData = frequencyData || analyzer?.getFrequencyDataForFrame(frameNum, timestamp) || null;
 
     renderer.render(
         ctx,
@@ -179,15 +179,25 @@ self.onmessage = async (e: MessageEvent) => {
             // audioData is Float32Array[]
             analyzer?.addChunk(audioData, sampleRate, startTime || 0);
             await encoder.encodeRawAudio(audioData, sampleRate, startTime || 0);
+            analyzer?.precomputeFramesUntil(videoDuration, currentSettings?.videoSettings?.fps || 30, totalFrames);
+            analyzer?.releaseAudioChunks();
             await drainMp4Writes();
             self.postMessage({ type: 'AUDIO_ENCODED' });
         }
 
         else if (type === 'ENCODE_AUDIO_CHUNK') {
             if (!encoder) return;
-            const { audioData, sampleRate, startTime, chunkIndex } = payload;
+            const { audioData, sampleRate, startTime, chunkIndex, totalChunks } = payload;
             analyzer?.addChunk(audioData, sampleRate, startTime || 0);
             await encoder.encodeRawAudio(audioData, sampleRate, startTime || 0);
+            if (chunkIndex > 0) {
+                analyzer?.precomputeFramesUntil(startTime || 0, currentSettings?.videoSettings?.fps || 30, totalFrames);
+                analyzer?.releaseAudioBefore(startTime || 0);
+            }
+            if (chunkIndex === totalChunks - 1) {
+                analyzer?.precomputeFramesUntil(videoDuration + (1 / (currentSettings?.videoSettings?.fps || 30)), currentSettings?.videoSettings?.fps || 30, totalFrames);
+                analyzer?.releaseAudioChunks();
+            }
             await drainMp4Writes();
             self.postMessage({ type: 'AUDIO_CHUNK_ENCODED', chunkIndex });
         }

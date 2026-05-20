@@ -77,6 +77,8 @@ export class AudioFrequencyAnalyzer {
     private sampleRate = 48000;
     private chunks: AudioChunk[] = [];
     private currentChunkIndex = 0;
+    private nextFrameToPrecompute = 0;
+    private precomputedFrames = new Map<number, Uint8Array>();
     private previousFrequencyData: Uint8Array | null = null;
     private previousFrequencyTime = -Infinity;
     private fftReal = new Float32Array(FFT_SIZE);
@@ -92,7 +94,53 @@ export class AudioFrequencyAnalyzer {
         this.chunks.push({ startSample, endSample, channels });
     }
 
+    precomputeFramesUntil(endTime: number, fps: number, totalFrames: number) {
+        while (this.nextFrameToPrecompute < totalFrames) {
+            const frameTime = this.nextFrameToPrecompute / fps;
+            if (frameTime >= endTime) break;
+
+            this.precomputedFrames.set(
+                this.nextFrameToPrecompute,
+                this.computeFrequencyData(frameTime)
+            );
+            this.nextFrameToPrecompute++;
+        }
+    }
+
+    getFrequencyDataForFrame(frameNum: number, time: number): Uint8Array {
+        const precomputed = this.precomputedFrames.get(frameNum);
+        if (precomputed) {
+            this.precomputedFrames.delete(frameNum);
+            return precomputed;
+        }
+
+        return this.computeFrequencyData(time);
+    }
+
     getFrequencyDataForTime(time: number): Uint8Array {
+        return this.computeFrequencyData(time);
+    }
+
+    releaseAudioBefore(time: number) {
+        const safeSample = Math.max(0, Math.floor(time * this.sampleRate) - FFT_SIZE);
+        this.chunks = this.chunks.filter(chunk => chunk.endSample >= safeSample);
+        this.currentChunkIndex = Math.min(this.currentChunkIndex, Math.max(0, this.chunks.length - 1));
+    }
+
+    releaseAudioChunks() {
+        this.chunks = [];
+        this.currentChunkIndex = 0;
+    }
+
+    getRetainedAudioChunkCount() {
+        return this.chunks.length;
+    }
+
+    getPrecomputedFrameCount() {
+        return this.precomputedFrames.size;
+    }
+
+    private computeFrequencyData(time: number): Uint8Array {
         const real = this.fftReal;
         const imag = this.fftImag;
         real.fill(0);
@@ -131,6 +179,8 @@ export class AudioFrequencyAnalyzer {
     reset() {
         this.chunks = [];
         this.currentChunkIndex = 0;
+        this.nextFrameToPrecompute = 0;
+        this.precomputedFrames.clear();
         this.previousFrequencyData = null;
         this.previousFrequencyTime = -Infinity;
     }
