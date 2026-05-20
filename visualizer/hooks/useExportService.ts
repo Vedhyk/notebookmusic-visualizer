@@ -1,6 +1,7 @@
 import React, { useState, useRef, MutableRefObject } from 'react';
 import { AppState, LyricLine } from '../types';
 import { FrameRenderer } from '../lib/FrameRenderer';
+import { Mp4WriteBridge, type Mp4ChunkMessage } from '../lib/export/Mp4WriteBridge';
 import { FFmpeg } from '@ffmpeg/ffmpeg';
 import { fetchFile, toBlobURL } from '@ffmpeg/util';
 
@@ -69,7 +70,7 @@ export function useExportService({
     const frameRendererRef = useRef<FrameRenderer | null>(null);
     const videoEncoderRef = useRef<any>(null);
     const offlineWorkerRef = useRef<Worker | null>(null);
-    const offlineFileStreamRef = useRef<FileSystemWritableFileStream | null>(null);
+    const offlineWriteBridgeRef = useRef<Mp4WriteBridge | null>(null);
     const offlineRenderCancelledRef = useRef(false);
 
     const loadFfmpeg = async () => {
@@ -270,7 +271,7 @@ export function useExportService({
 
                     // Create a writable stream to the user's hard drive
                     fileStream = await fileHandle.createWritable();
-                    offlineFileStreamRef.current = fileStream;
+                    offlineWriteBridgeRef.current = new Mp4WriteBridge(fileStream);
                 } else {
                     console.warn("FileSystem API not supported. Falling back to in-memory rendering.");
                 }
@@ -285,12 +286,94 @@ export function useExportService({
                 return;
             }
 
+            let framesRendered = 0;
+            let frameRenderStartTime = 0;
+
             // 4. Prepare OffscreenCanvas
             const offscreen = new OffscreenCanvas(width, height);
             const initTransfer: Transferable[] = [offscreen];
-            if (fileStream) {
-                initTransfer.push(fileStream as unknown as Transferable);
-            }
+
+            // Keep the FileSystemWritableFileStream on the main thread. Browser file streams are not
+            // cloneable to workers, so the worker streams plain MP4 chunks back here instead.
+            worker.onmessage = async (e) => {
+                if (e.data.type === 'MP4_CHUNK') {
+                    try {
+                        const chunk = e.data as Mp4ChunkMessage;
+                        await offlineWriteBridgeRef.current?.writeChunk(chunk);
+                        worker.postMessage({ type: 'MP4_CHUNK_ACK', payload: { id: chunk.id } });
+                    } catch (error) {
+                        console.error("MP4 disk write failed:", error);
+                        alert("Export Error: Failed to write MP4 data to disk.");
+                        try {
+                            await offlineWriteBridgeRef.current?.abort();
+                        } catch (_) { }
+                        offlineWriteBridgeRef.current = null;
+                        worker.postMessage({ type: 'CANCEL' });
+                        worker.terminate();
+                        offlineWorkerRef.current = null;
+                        setOfflineRenderProgress(null);
+                        setIsRendering(false);
+                    }
+                } else if (e.data.type === 'FRAME_RENDERED') {
+                    framesRendered++;
+                    if (framesRendered % 15 === 0 || framesRendered === totalFrames) {
+                        const elapsed = (performance.now() - frameRenderStartTime) / 1000;
+                        const renderFps = framesRendered / elapsed || 0;
+                        const remaining = (totalFrames - framesRendered) / (renderFps || 1);
+
+                        setOfflineRenderProgress({
+                            currentFrame: framesRendered,
+                            totalFrames,
+                            percentage: 5 + (framesRendered / totalFrames) * 95,
+                            fps: renderFps,
+                            estimatedSeconds: remaining,
+                            phase: 'encoding'
+                        });
+                    }
+                } else if (e.data.type === 'DONE') {
+                    if (fileStream) {
+                        await offlineWriteBridgeRef.current?.close();
+                        offlineWriteBridgeRef.current = null;
+                        alert('Video saved successfully! ✅');
+                    } else if (e.data.buffer) {
+                        // Fallback: Download the buffer generated in memory
+                        const blob = new Blob([e.data.buffer], { type: 'video/mp4' });
+                        const url = URL.createObjectURL(blob);
+                        const a = document.createElement('a');
+                        a.href = url;
+                        a.download = `notebookmusic_export_${Date.now()}.mp4`;
+                        document.body.appendChild(a);
+                        a.click();
+                        document.body.removeChild(a);
+                        URL.revokeObjectURL(url);
+                        alert('Video rendered and downloaded successfully! ✅');
+                    }
+
+                    worker.terminate();
+                    offlineWorkerRef.current = null;
+                    setOfflineRenderProgress(null);
+                    setIsRendering(false);
+                } else if (e.data.type === 'CANCELLED') {
+                    try {
+                        await offlineWriteBridgeRef.current?.abort();
+                    } catch (_) { }
+                    worker.terminate();
+                    offlineWorkerRef.current = null;
+                    offlineWriteBridgeRef.current = null;
+                } else if (e.data.type === 'ERROR') {
+                    console.error("Worker error:", e.data.error);
+
+                    alert("Export Error: " + e.data.error);
+                    try {
+                        await offlineWriteBridgeRef.current?.abort();
+                    } catch (_) { }
+                    worker.terminate();
+                    offlineWorkerRef.current = null;
+                    offlineWriteBridgeRef.current = null;
+                    setOfflineRenderProgress(null);
+                    setIsRendering(false);
+                }
+            };
 
             // 5. Send INIT
             worker.postMessage({
@@ -306,7 +389,7 @@ export function useExportService({
                     logoImageBitmap: logoBitmap,
                     sampleRate: audioBuffer.sampleRate,
                     audioChannels: audioBuffer.numberOfChannels,
-                    fileStream
+                    outputMode: fileStream ? 'file' : 'buffer'
                 }
             }, initTransfer);
 
@@ -380,64 +463,8 @@ export function useExportService({
             }
 
             // 6. Generate frames and feed frequency data to worker
-            const startTime = performance.now();
-            let framesRendered = 0;
-
-            // We handle progress updates via messages
-            worker.onmessage = async (e) => {
-                if (e.data.type === 'FRAME_RENDERED') {
-                    framesRendered++;
-                    if (framesRendered % 15 === 0 || framesRendered === totalFrames) {
-                        const elapsed = (performance.now() - startTime) / 1000;
-                        const renderFps = framesRendered / elapsed || 0;
-                        const remaining = (totalFrames - framesRendered) / (renderFps || 1);
-
-                        setOfflineRenderProgress({
-                            currentFrame: framesRendered,
-                            totalFrames,
-                            percentage: 5 + (framesRendered / totalFrames) * 95,
-                            fps: renderFps,
-                            estimatedSeconds: remaining,
-                            phase: 'encoding'
-                        });
-                    }
-                } else if (e.data.type === 'DONE') {
-                    if (fileStream) {
-                        alert('Video saved successfully! ✅');
-                    } else if (e.data.buffer) {
-                        // Fallback: Download the buffer generated in memory
-                        const blob = new Blob([e.data.buffer], { type: 'video/mp4' });
-                        const url = URL.createObjectURL(blob);
-                        const a = document.createElement('a');
-                        a.href = url;
-                        a.download = `notebookmusic_export_${Date.now()}.mp4`;
-                        document.body.appendChild(a);
-                        a.click();
-                        document.body.removeChild(a);
-                        URL.revokeObjectURL(url);
-                        alert('Video rendered and downloaded successfully! ✅');
-                    }
-
-                    worker.terminate();
-                    offlineWorkerRef.current = null;
-                    offlineFileStreamRef.current = null;
-                    setOfflineRenderProgress(null);
-                    setIsRendering(false);
-                } else if (e.data.type === 'CANCELLED') {
-                    worker.terminate();
-                    offlineWorkerRef.current = null;
-                    offlineFileStreamRef.current = null;
-                } else if (e.data.type === 'ERROR') {
-                    console.error("Worker error:", e.data.error);
-
-                    alert("Export Error: " + e.data.error);
-                    worker.terminate();
-                    offlineWorkerRef.current = null;
-                    offlineFileStreamRef.current = null;
-                    setOfflineRenderProgress(null);
-                    setIsRendering(false);
-                }
-            };
+            frameRenderStartTime = performance.now();
+            framesRendered = 0;
 
             const renderWorkerFrame = (
                 frameNum: number,
@@ -520,9 +547,9 @@ export function useExportService({
             offlineWorkerRef.current?.terminate();
             offlineWorkerRef.current = null;
             try {
-                await offlineFileStreamRef.current?.abort();
+                await offlineWriteBridgeRef.current?.abort();
             } catch (_) { }
-            offlineFileStreamRef.current = null;
+            offlineWriteBridgeRef.current = null;
         } finally {
             await resume();
         }
@@ -540,7 +567,8 @@ export function useExportService({
                 }
             }, 1000);
         }
-        offlineFileStreamRef.current = null;
+        void offlineWriteBridgeRef.current?.abort();
+        offlineWriteBridgeRef.current = null;
         setOfflineRenderProgress(null);
         setOfflinePreviewFrame(null);
         setIsRendering(false);

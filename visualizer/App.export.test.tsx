@@ -123,6 +123,7 @@ describe('App export flow', () => {
         installShortAudioContext();
         workerInstances.length = 0;
         fileStreamMock = {
+            write: vi.fn().mockResolvedValue(undefined),
             close: vi.fn().mockResolvedValue(undefined),
             abort: vi.fn().mockResolvedValue(undefined),
         } as unknown as FileSystemWritableFileStream;
@@ -201,6 +202,8 @@ describe('App export flow', () => {
         const frameMessages = workerInstances[0].messages.filter(message => message.type === 'RENDER_FRAME');
         expect(frameMessages.length).toBeGreaterThan(0);
         const initIndex = workerInstances[0].messages.findIndex(message => message.type === 'INIT');
-        expect(workerInstances[0].transfers[initIndex]).toContain(fileStreamMock);
+        expect(workerInstances[0].messages[initIndex].payload.outputMode).toBe('file');
+        expect(workerInstances[0].messages[initIndex].payload.fileStream).toBeUndefined();
+        expect(workerInstances[0].transfers[initIndex]).not.toContain(fileStreamMock);
     });
 });

@@ -67,6 +67,7 @@ describe('useExportService', () => {
         workerInstances.length = 0;
         autoAcknowledgeFrames = true;
         fileStreamMock = {
+            write: vi.fn().mockResolvedValue(undefined),
             close: vi.fn().mockResolvedValue(undefined),
             abort: vi.fn().mockResolvedValue(undefined),
         } as unknown as FileSystemWritableFileStream;
@@ -158,7 +159,7 @@ describe('useExportService', () => {
         expect(workerInstances[0].messages.some(message => message.type === 'INIT')).toBe(true);
     });
 
-    it('transfers the file stream to the worker during offline initialization', async () => {
+    it('keeps the selected file stream on the main thread during offline initialization', async () => {
         const { result } = renderHook(() => useExportService(mockProps as any));
 
         await act(async () => {
@@ -167,8 +168,64 @@ describe('useExportService', () => {
 
         const initIndex = workerInstances[0].messages.findIndex(message => message.type === 'INIT');
         expect(initIndex).toBeGreaterThanOrEqual(0);
-        expect(workerInstances[0].transfers[initIndex]).toContain(fileStreamMock);
-        expect(fileStreamMock.close).not.toHaveBeenCalled();
+        expect(workerInstances[0].messages[initIndex].payload.outputMode).toBe('file');
+        expect(workerInstances[0].messages[initIndex].payload.fileStream).toBeUndefined();
+        expect(workerInstances[0].transfers[initIndex]).not.toContain(fileStreamMock);
+    });
+
+    it('does not transfer FileSystemWritableFileStream to the export worker', async () => {
+        const { result } = renderHook(() => useExportService(mockProps as any));
+
+        await act(async () => {
+            await result.current.startOfflineRender();
+        });
+
+        const initIndex = workerInstances[0].messages.findIndex(message => message.type === 'INIT');
+        expect(initIndex).toBeGreaterThanOrEqual(0);
+        expect(workerInstances[0].messages[initIndex].payload.fileStream).toBeUndefined();
+        expect(workerInstances[0].transfers[initIndex]).not.toContain(fileStreamMock);
+    });
+
+    it('writes worker MP4 chunks to the selected file stream and acknowledges them', async () => {
+        autoAcknowledgeFrames = false;
+        const settings = {
+            ...DEFAULT_STATE,
+            videoSettings: {
+                ...DEFAULT_STATE.videoSettings,
+                fps: 1,
+                renderMode: 'offline' as const,
+            }
+        };
+        const { result } = renderHook(() => useExportService({ ...mockProps, settings } as any));
+
+        let renderPromise: Promise<void>;
+        await act(async () => {
+            renderPromise = result.current.startOfflineRender();
+            await vi.waitFor(() => {
+                const frameMessages = workerInstances[0]?.messages.filter(message => message.type === 'RENDER_FRAME') || [];
+                expect(frameMessages).toHaveLength(1);
+            });
+        });
+
+        const chunk = new Uint8Array([1, 2, 3, 4]);
+        act(() => {
+            workerInstances[0].emit({ type: 'MP4_CHUNK', id: 7, data: chunk, position: 4096 });
+        });
+
+        await vi.waitFor(() => {
+            expect(fileStreamMock.write).toHaveBeenCalledWith({ type: 'write', data: chunk, position: 4096 });
+            expect(workerInstances[0].messages).toContainEqual({ type: 'MP4_CHUNK_ACK', payload: { id: 7 } });
+        });
+
+        act(() => {
+            workerInstances[0].emit({ type: 'FRAME_RENDERED', frameNum: 0 });
+        });
+
+        await act(async () => {
+            await renderPromise!;
+        });
+
+        expect(fileStreamMock.close).toHaveBeenCalledTimes(1);
     });
 
     it('transfers copied audio channel buffers to the worker without cloning them', async () => {

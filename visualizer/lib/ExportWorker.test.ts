@@ -71,4 +71,45 @@ describe('ExportWorker', () => {
         expect(mockState.encodeRawAudio).toHaveBeenCalledWith(audioData, 44100, 10);
         expect(mockState.postMessage).toHaveBeenCalledWith({ type: 'AUDIO_CHUNK_ENCODED', chunkIndex: 1 });
     });
+
+    it('streams MP4 chunks through postMessage instead of receiving a file stream', async () => {
+        await (globalThis.self as any).onmessage({
+            data: {
+                type: 'INIT',
+                payload: {
+                    canvas: { getContext: vi.fn(() => ({})) },
+                    width: 1280,
+                    height: 720,
+                    settings: DEFAULT_STATE,
+                    lyrics: [],
+                    duration: 25,
+                    bgImageBitmap: null,
+                    logoImageBitmap: null,
+                    sampleRate: 44100,
+                    audioChannels: 2,
+                    outputMode: 'file',
+                }
+            }
+        } as MessageEvent);
+
+        const streamOutput = mockState.start.mock.calls[0][1];
+        const chunk = new Uint8Array([1, 2, 3]);
+
+        streamOutput.onChunk(chunk, 4096);
+
+        expect(streamOutput).toMatchObject({
+            chunkSize: 16 * 1024 * 1024,
+        });
+        const mp4Call = mockState.postMessage.mock.calls.find(([message]) => message.type === 'MP4_CHUNK');
+        expect(mp4Call?.[0]).toMatchObject({ type: 'MP4_CHUNK', id: 1, position: 4096 });
+        expect(Array.from(mp4Call?.[0].data)).toEqual([1, 2, 3]);
+        expect(mp4Call?.[1]).toEqual([mp4Call?.[0].data.buffer]);
+
+        await (globalThis.self as any).onmessage({
+            data: {
+                type: 'MP4_CHUNK_ACK',
+                payload: { id: 1 },
+            }
+        } as MessageEvent);
+    });
 });

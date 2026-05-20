@@ -4,7 +4,7 @@
  * Outputs standard MP4 files via mp4-muxer
  */
 
-import { Muxer, FileSystemWritableFileStreamTarget, ArrayBufferTarget } from 'mp4-muxer';
+import { Muxer, StreamTarget, ArrayBufferTarget } from 'mp4-muxer';
 import { VideoSettings } from '../types';
 import type { RenderProgress } from './FrameRenderer';
 
@@ -13,15 +13,19 @@ interface AudioEncodingConfig {
     numberOfChannels: number;
 }
 
+export interface Mp4StreamOutput {
+    onChunk: (data: Uint8Array, position: number) => void;
+    chunkSize?: number;
+}
+
 export class WebCodecsEncoder {
-    private muxer: Muxer<FileSystemWritableFileStreamTarget | ArrayBufferTarget> | null = null;
+    private muxer: Muxer<StreamTarget | ArrayBufferTarget> | null = null;
     private videoEncoder: VideoEncoder | null = null;
     private audioEncoder: AudioEncoder | null = null;
     private globalTimestampOffset: number = 0; // Tracks cumulative time across tracks
     private isConfigured: boolean = false;
     private width: number;
     private height: number;
-    private fileStream: FileSystemWritableFileStream | null = null;
 
     constructor(width: number = 1920, height: number = 1080) {
         this.width = width;
@@ -38,15 +42,18 @@ export class WebCodecsEncoder {
     /**
      * Initialize the encoder session
      */
-    async start(settings: VideoSettings, fileStream?: FileSystemWritableFileStream, audioConfig?: AudioEncodingConfig) {
+    async start(settings: VideoSettings, output?: Mp4StreamOutput, audioConfig?: AudioEncodingConfig) {
         this.globalTimestampOffset = 0;
-        this.fileStream = fileStream || null;
         const sampleRate = audioConfig?.sampleRate || 48000;
         const numberOfChannels = audioConfig?.numberOfChannels || 2;
 
         // 1. Initialize Muxer
-        const target = fileStream
-            ? new FileSystemWritableFileStreamTarget(fileStream)
+        const target = output
+            ? new StreamTarget({
+                onData: output.onChunk,
+                chunked: true,
+                chunkSize: output.chunkSize || 16 * 1024 * 1024
+            })
             : new ArrayBufferTarget();
 
         this.muxer = new Muxer({
@@ -261,15 +268,10 @@ export class WebCodecsEncoder {
             result = this.muxer.target.buffer;
         }
 
-        if (this.fileStream) {
-            await this.fileStream.close();
-        }
-
         // Cleanup
         this.videoEncoder = null;
         this.audioEncoder = null;
         this.muxer = null;
-        this.fileStream = null;
         this.isConfigured = false;
 
         return result;

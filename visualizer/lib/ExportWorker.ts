@@ -14,7 +14,13 @@ let totalFrames: number = 0;
 
 let bgImageBitmap: ImageBitmap | null = null;
 let logoImageBitmap: ImageBitmap | null = null;
-let outputFileStream: FileSystemWritableFileStream | null = null;
+
+const MAX_PENDING_MP4_WRITES = 8;
+const MP4_STREAM_CHUNK_SIZE = 16 * 1024 * 1024;
+
+let nextMp4ChunkId = 1;
+let pendingMp4WriteAcks: Promise<void>[] = [];
+let pendingMp4AckResolvers = new Map<number, () => void>();
 
 const closeBitmaps = () => {
     if (bgImageBitmap) bgImageBitmap.close();
@@ -23,11 +29,44 @@ const closeBitmaps = () => {
     logoImageBitmap = null;
 };
 
+const resetMp4WriteState = () => {
+    pendingMp4AckResolvers.forEach(resolve => resolve());
+    pendingMp4AckResolvers.clear();
+    pendingMp4WriteAcks = [];
+    nextMp4ChunkId = 1;
+};
+
+const queueMp4Chunk = (data: Uint8Array, position: number) => {
+    const id = nextMp4ChunkId++;
+    const chunk = new Uint8Array(data);
+
+    pendingMp4WriteAcks.push(new Promise<void>(resolve => {
+        pendingMp4AckResolvers.set(id, resolve);
+    }));
+
+    (self as any).postMessage({ type: 'MP4_CHUNK', id, data: chunk, position }, [chunk.buffer]);
+};
+
+const drainMp4Writes = async (force: boolean = false) => {
+    if (!force && pendingMp4WriteAcks.length < MAX_PENDING_MP4_WRITES) return;
+    const writes = pendingMp4WriteAcks.splice(0);
+    if (writes.length > 0) await Promise.all(writes);
+};
+
 self.onmessage = async (e: MessageEvent) => {
     const { type, payload } = e.data;
 
     try {
-        if (type === 'INIT') {
+        if (type === 'MP4_CHUNK_ACK') {
+            const id = payload?.id;
+            const resolve = pendingMp4AckResolvers.get(id);
+            if (resolve) {
+                pendingMp4AckResolvers.delete(id);
+                resolve();
+            }
+        }
+
+        else if (type === 'INIT') {
             offscreenCanvas = payload.canvas;
             ctx = offscreenCanvas!.getContext('2d', { willReadFrequently: true }) as OffscreenCanvasRenderingContext2D;
 
@@ -48,11 +87,10 @@ self.onmessage = async (e: MessageEvent) => {
             const sampleRate = payload.sampleRate;
             const audioChannels = payload.audioChannels; // Pass 1 or 2
 
-            // Get the fileStream passed from the main thread
-            const fileStream = payload.fileStream;
-            outputFileStream = fileStream || null;
-
-            await encoder.start(currentSettings.videoSettings!, fileStream, {
+            await encoder.start(currentSettings.videoSettings!, payload.outputMode === 'file' ? {
+                onChunk: queueMp4Chunk,
+                chunkSize: MP4_STREAM_CHUNK_SIZE
+            } : undefined, {
                 sampleRate,
                 numberOfChannels: audioChannels
             });
@@ -86,6 +124,7 @@ self.onmessage = async (e: MessageEvent) => {
             });
 
             await encoder.addVideoFrame(videoFrame);
+            await drainMp4Writes();
 
             // Tell main thread we finished this frame so it can update progress
             self.postMessage({ type: 'FRAME_RENDERED', frameNum });
@@ -97,6 +136,7 @@ self.onmessage = async (e: MessageEvent) => {
             const { audioData, sampleRate, startTime } = payload;
             // audioData is Float32Array[]
             await encoder.encodeRawAudio(audioData, sampleRate, startTime || 0);
+            await drainMp4Writes();
             self.postMessage({ type: 'AUDIO_ENCODED' });
         }
 
@@ -104,32 +144,27 @@ self.onmessage = async (e: MessageEvent) => {
             if (!encoder) return;
             const { audioData, sampleRate, startTime, chunkIndex } = payload;
             await encoder.encodeRawAudio(audioData, sampleRate, startTime || 0);
+            await drainMp4Writes();
             self.postMessage({ type: 'AUDIO_CHUNK_ENCODED', chunkIndex });
         }
 
         else if (type === 'FINISH') {
             if (!encoder) return;
             const buffer = await encoder.finish();
-            outputFileStream = null;
+            await drainMp4Writes(true);
             (self as any).postMessage({ type: 'DONE', buffer }, buffer ? [buffer] : []);
 
             closeBitmaps();
+            resetMp4WriteState();
         }
 
         else if (type === 'CANCEL') {
-            try {
-                await outputFileStream?.abort();
-            } finally {
-                outputFileStream = null;
-                closeBitmaps();
-                self.postMessage({ type: 'CANCELLED' });
-            }
+            resetMp4WriteState();
+            closeBitmaps();
+            self.postMessage({ type: 'CANCELLED' });
         }
     } catch (err: any) {
-        try {
-            await outputFileStream?.abort();
-        } catch (_) { }
-        outputFileStream = null;
+        resetMp4WriteState();
         closeBitmaps();
         self.postMessage({ type: 'ERROR', error: err.message || 'Worker Error' });
     }

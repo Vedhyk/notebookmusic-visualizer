@@ -18,6 +18,10 @@ vi.mock('mp4-muxer', () => {
         constructor(public stream: FileSystemWritableFileStream) { }
     }
 
+    class StreamTarget {
+        constructor(public options: { onData?: (data: Uint8Array, position: number) => void, chunked?: boolean, chunkSize?: number }) { }
+    }
+
     class Muxer {
         target: any;
 
@@ -31,7 +35,7 @@ vi.mock('mp4-muxer', () => {
         finalize = vi.fn();
     }
 
-    return { Muxer, FileSystemWritableFileStreamTarget, ArrayBufferTarget };
+    return { Muxer, FileSystemWritableFileStreamTarget, StreamTarget, ArrayBufferTarget };
 });
 
 describe('WebCodecsEncoder', () => {
@@ -101,15 +105,27 @@ describe('WebCodecsEncoder', () => {
         });
     });
 
-    it('uses disk-streaming muxing and closes transferred file streams on finish', async () => {
-        const close = vi.fn(async () => { });
+    it('uses in-memory muxing when no streaming output is provided', async () => {
         const encoder = new WebCodecsEncoder(1280, 720);
 
-        await encoder.start(DEFAULT_STATE.videoSettings, { close } as unknown as FileSystemWritableFileStream);
-        await encoder.finish();
+        const buffer = await encoder.start(DEFAULT_STATE.videoSettings).then(() => encoder.finish());
 
         expect(mockState.muxerOptions[0].fastStart).toBe(false);
-        expect(close).toHaveBeenCalledTimes(1);
+        expect(mockState.muxerOptions[0].target.buffer).toBeInstanceOf(ArrayBuffer);
+        expect(buffer).toBeInstanceOf(ArrayBuffer);
+    });
+
+    it('supports callback streaming without owning a file stream', async () => {
+        const onChunk = vi.fn();
+        const encoder = new WebCodecsEncoder(1280, 720);
+
+        await encoder.start(DEFAULT_STATE.videoSettings, { onChunk, chunkSize: 1024 * 1024 });
+
+        expect(mockState.muxerOptions[0].target.options).toMatchObject({
+            onData: onChunk,
+            chunked: true,
+            chunkSize: 1024 * 1024,
+        });
     });
 
     it('starts raw audio at timestamp zero by default', async () => {
