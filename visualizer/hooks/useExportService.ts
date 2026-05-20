@@ -517,14 +517,19 @@ export function useExportService({
                 }, [frequencyData.buffer]);
             });
 
-            // Feed FFT data loop
+            // Feed FFT data loop. Preload the next frame's audio analysis while the worker renders
+            // the current frame, so the main thread and export worker do useful work in parallel.
+            let nextFrequencyData = frameRendererRef.current.getFrequencyDataForTime(0);
+
             for (let frameNum = 0; frameNum < totalFrames; frameNum++) {
                 if (offlineRenderCancelledRef.current) break;
 
                 const timestamp = frameNum / fps;
+                const freqData = await nextFrequencyData;
 
-                // This yields to main thread, preventing UI freeze!
-                const freqData = await frameRendererRef.current.getFrequencyDataForTime(timestamp);
+                if (frameNum + 1 < totalFrames) {
+                    nextFrequencyData = frameRendererRef.current.getFrequencyDataForTime((frameNum + 1) / fps);
+                }
 
                 if (offlineRenderCancelledRef.current) break;
 

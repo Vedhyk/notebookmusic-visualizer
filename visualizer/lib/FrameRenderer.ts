@@ -15,6 +15,11 @@ const SMOOTHING_TIME_CONSTANT = 0.8;
 
 const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value));
 
+const HANN_WINDOW = new Float32Array(FFT_SIZE);
+for (let i = 0; i < FFT_SIZE; i++) {
+    HANN_WINDOW[i] = 0.5 * (1 - Math.cos((2 * Math.PI * i) / (FFT_SIZE - 1)));
+}
+
 const createFftTables = () => {
     const cos = new Float32Array(FFT_SIZE / 2);
     const sin = new Float32Array(FFT_SIZE / 2);
@@ -128,7 +133,7 @@ export class FrameRenderer {
 
         const cacheKey = Math.max(0, Math.round(time * ANALYSIS_CACHE_FPS));
         const cached = this.analysisCache.get(cacheKey);
-        if (cached) return new Uint8Array(cached);
+        if (cached) return cached;
 
         const data = this.computeFrequencyData(time);
         this.analysisCache.set(cacheKey, data);
@@ -137,7 +142,7 @@ export class FrameRenderer {
             this.analysisCache.delete(firstKey);
         }
 
-        return new Uint8Array(data);
+        return data;
     }
 
     private computeFrequencyData(time: number): Uint8Array {
@@ -160,8 +165,7 @@ export class FrameRenderer {
                 sample /= channelCount;
             }
 
-            const window = 0.5 * (1 - Math.cos((2 * Math.PI * i) / (FFT_SIZE - 1)));
-            real[i] = sample * window;
+            real[i] = sample * HANN_WINDOW[i];
         }
 
         applyFft(real, imag);
