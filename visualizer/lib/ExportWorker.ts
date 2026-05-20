@@ -1,9 +1,11 @@
 import { VisualizerRenderer } from './VisualizerRenderer';
 import { WebCodecsEncoder } from './WebCodecsEncoder';
+import { AudioFrequencyAnalyzer } from './AudioFrequencyAnalyzer';
 import { AppState, LyricLine } from '../types';
 
 let renderer: VisualizerRenderer | null = null;
 let encoder: WebCodecsEncoder | null = null;
+let analyzer: AudioFrequencyAnalyzer | null = null;
 let offscreenCanvas: OffscreenCanvas | null = null;
 let ctx: OffscreenCanvasRenderingContext2D | null = null;
 
@@ -27,6 +29,19 @@ const closeBitmaps = () => {
     if (logoImageBitmap) logoImageBitmap.close();
     bgImageBitmap = null;
     logoImageBitmap = null;
+};
+
+const resetWorkerState = () => {
+    analyzer?.reset();
+    analyzer = null;
+    renderer = null;
+    encoder = null;
+    offscreenCanvas = null;
+    ctx = null;
+    currentSettings = null;
+    currentLyrics = [];
+    videoDuration = 0;
+    totalFrames = 0;
 };
 
 const resetMp4WriteState = () => {
@@ -56,9 +71,10 @@ const drainMp4Writes = async (force: boolean = false) => {
 const renderAndEncodeFrame = async (
     frameNum: number,
     timestamp: number,
-    frequencyData: Uint8Array
+    frequencyData?: Uint8Array
 ) => {
     if (!renderer || !ctx || !encoder || !currentSettings || !offscreenCanvas) return;
+    const analyzedFrequencyData = frequencyData || analyzer?.getFrequencyDataForTime(timestamp) || null;
 
     renderer.render(
         ctx,
@@ -68,7 +84,7 @@ const renderAndEncodeFrame = async (
         currentLyrics,
         timestamp,
         videoDuration,
-        frequencyData,
+        analyzedFrequencyData,
         bgImageBitmap,
         logoImageBitmap
     );
@@ -102,6 +118,7 @@ self.onmessage = async (e: MessageEvent) => {
 
             renderer = new VisualizerRenderer();
             encoder = new WebCodecsEncoder(payload.width, payload.height);
+            analyzer = new AudioFrequencyAnalyzer();
 
             currentSettings = payload.settings;
             currentLyrics = payload.lyrics;
@@ -160,6 +177,7 @@ self.onmessage = async (e: MessageEvent) => {
             if (!encoder) return;
             const { audioData, sampleRate, startTime } = payload;
             // audioData is Float32Array[]
+            analyzer?.addChunk(audioData, sampleRate, startTime || 0);
             await encoder.encodeRawAudio(audioData, sampleRate, startTime || 0);
             await drainMp4Writes();
             self.postMessage({ type: 'AUDIO_ENCODED' });
@@ -168,6 +186,7 @@ self.onmessage = async (e: MessageEvent) => {
         else if (type === 'ENCODE_AUDIO_CHUNK') {
             if (!encoder) return;
             const { audioData, sampleRate, startTime, chunkIndex } = payload;
+            analyzer?.addChunk(audioData, sampleRate, startTime || 0);
             await encoder.encodeRawAudio(audioData, sampleRate, startTime || 0);
             await drainMp4Writes();
             self.postMessage({ type: 'AUDIO_CHUNK_ENCODED', chunkIndex });
@@ -181,16 +200,19 @@ self.onmessage = async (e: MessageEvent) => {
 
             closeBitmaps();
             resetMp4WriteState();
+            resetWorkerState();
         }
 
         else if (type === 'CANCEL') {
             resetMp4WriteState();
             closeBitmaps();
+            resetWorkerState();
             self.postMessage({ type: 'CANCELLED' });
         }
     } catch (err: any) {
         resetMp4WriteState();
         closeBitmaps();
+        resetWorkerState();
         self.postMessage({ type: 'ERROR', error: err.message || 'Worker Error' });
     }
 };

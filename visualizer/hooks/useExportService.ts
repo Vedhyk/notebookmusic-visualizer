@@ -1,6 +1,5 @@
 import React, { useState, useRef, MutableRefObject } from 'react';
 import { AppState, LyricLine } from '../types';
-import { FrameRenderer } from '../lib/FrameRenderer';
 import { Mp4WriteBridge, type Mp4ChunkMessage } from '../lib/export/Mp4WriteBridge';
 import { FFmpeg } from '@ffmpeg/ffmpeg';
 import { fetchFile, toBlobURL } from '@ffmpeg/util';
@@ -80,7 +79,6 @@ export function useExportService({
     const renderIntervalRef = useRef<number>();
     const ffmpegRef = useRef<any>(null);
 
-    const frameRendererRef = useRef<FrameRenderer | null>(null);
     const videoEncoderRef = useRef<any>(null);
     const offlineWorkerRef = useRef<Worker | null>(null);
     const offlineWriteBridgeRef = useRef<Mp4WriteBridge | null>(null);
@@ -246,11 +244,6 @@ export function useExportService({
             const fps = settings.videoSettings.fps || 60;
             const duration = audioBuffer.duration;
             const totalFrames = Math.ceil(duration * fps);
-
-            if (!frameRendererRef.current) {
-                frameRendererRef.current = new FrameRenderer(canvasRef.current, () => { });
-            }
-            frameRendererRef.current.setAudioBuffer(audioBuffer);
 
             // 1. Create Export Worker
             const worker = new Worker(new URL('../lib/ExportWorker.ts', import.meta.url), { type: 'module' });
@@ -495,7 +488,7 @@ export function useExportService({
 
             const renderWorkerFrameBatch = (
                 batchId: number,
-                frames: Array<{ frameNum: number, timestamp: number, frequencyData: Uint8Array }>
+                frames: Array<{ frameNum: number, timestamp: number }>
             ) => new Promise<void>((resolve, reject) => {
                 let settled = false;
                 let cancelCheck: number | undefined;
@@ -525,33 +518,28 @@ export function useExportService({
                     }
                 }, 50);
 
-                const transfer = frames.map(frame => frame.frequencyData.buffer);
                 worker.postMessage({
                     type: 'RENDER_FRAME_BATCH',
                     payload: {
                         batchId,
                         frames
                     }
-                }, transfer);
+                });
             });
 
             for (let batchStart = 0, batchId = 0; batchStart < totalFrames; batchStart += EXPORT_FRAME_BATCH_SIZE, batchId++) {
                 if (offlineRenderCancelledRef.current) break;
 
                 const batchEnd = Math.min(totalFrames, batchStart + EXPORT_FRAME_BATCH_SIZE);
-                const frames = await Promise.all(
-                    Array.from({ length: batchEnd - batchStart }, async (_, index) => {
+                const frames = Array.from({ length: batchEnd - batchStart }, (_, index) => {
                         const frameNum = batchStart + index;
                         const timestamp = frameNum / fps;
-                        const freqData = await frameRendererRef.current!.getFrequencyDataForTime(timestamp);
 
                         return {
                             frameNum,
-                            timestamp,
-                            frequencyData: new Uint8Array(freqData || new Uint8Array(1024))
+                            timestamp
                         };
-                    })
-                );
+                    });
 
                 if (offlineRenderCancelledRef.current) break;
 

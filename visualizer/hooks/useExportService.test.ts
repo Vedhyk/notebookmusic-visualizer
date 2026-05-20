@@ -3,20 +3,6 @@ import { expect, it, describe, vi, beforeEach } from 'vitest';
 import { useExportService } from './useExportService';
 import { DEFAULT_STATE } from '../constants';
 
-const frameRendererInstances = vi.hoisted(() => [] as Array<{ getFrequencyDataForTime: ReturnType<typeof vi.fn> }>);
-
-// Mock FrameRenderer
-vi.mock('../lib/FrameRenderer', () => ({
-    FrameRenderer: class {
-        setAudioBuffer = vi.fn();
-        getFrequencyDataForTime = vi.fn().mockResolvedValue(new Uint8Array(1024));
-
-        constructor() {
-            frameRendererInstances.push(this as any);
-        }
-    }
-}));
-
 // Mock FFmpeg
 vi.mock('@ffmpeg/ffmpeg', () => ({
     FFmpeg: class {
@@ -71,7 +57,6 @@ describe('useExportService', () => {
     beforeEach(() => {
         vi.clearAllMocks();
         workerInstances.length = 0;
-        frameRendererInstances.length = 0;
         autoAcknowledgeFrames = true;
         fileStreamMock = {
             write: vi.fn().mockResolvedValue(undefined),
@@ -400,7 +385,7 @@ describe('useExportService', () => {
         expect(workerInstances[0].messages.filter(message => message.type === 'FINISH')).toHaveLength(1);
     });
 
-    it('prepares each frame in the next bounded batch before worker rendering', async () => {
+    it('sends frame timestamps only so audio analysis stays inside the export worker', async () => {
         autoAcknowledgeFrames = false;
         const settings = {
             ...DEFAULT_STATE,
@@ -420,11 +405,14 @@ describe('useExportService', () => {
             });
         });
 
-        expect(frameRendererInstances[0].getFrequencyDataForTime).toHaveBeenCalledTimes(4);
-        expect(frameRendererInstances[0].getFrequencyDataForTime).toHaveBeenNthCalledWith(1, 0);
-        expect(frameRendererInstances[0].getFrequencyDataForTime).toHaveBeenNthCalledWith(2, 0.25);
-        expect(frameRendererInstances[0].getFrequencyDataForTime).toHaveBeenNthCalledWith(3, 0.5);
-        expect(frameRendererInstances[0].getFrequencyDataForTime).toHaveBeenNthCalledWith(4, 0.75);
+        const frameBatch = workerInstances[0].messages.find(message => message.type === 'RENDER_FRAME_BATCH');
+        expect(frameBatch.payload.frames).toEqual([
+            { frameNum: 0, timestamp: 0 },
+            { frameNum: 1, timestamp: 0.25 },
+            { frameNum: 2, timestamp: 0.5 },
+            { frameNum: 3, timestamp: 0.75 },
+        ]);
+        expect(workerInstances[0].transfers[workerInstances[0].messages.indexOf(frameBatch)]).toHaveLength(0);
 
         act(() => {
             result.current.cancelOfflineRender();
