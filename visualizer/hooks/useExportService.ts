@@ -6,6 +6,7 @@ import { FFmpeg } from '@ffmpeg/ffmpeg';
 import { fetchFile, toBlobURL } from '@ffmpeg/util';
 
 const AUDIO_TRANSFER_CHUNK_SECONDS = 10;
+const EXPORT_FRAME_BATCH_SIZE = 8;
 
 const getOfflineExportCompatibilityError = (): string | null => {
     if (typeof Worker === 'undefined') return 'Web Workers are not available in this browser.';
@@ -342,8 +343,8 @@ export function useExportService({
                         setIsRendering(false);
                         finishRender?.();
                     }
-                } else if (e.data.type === 'FRAME_RENDERED') {
-                    framesRendered++;
+                } else if (e.data.type === 'FRAME_RENDERED' || e.data.type === 'FRAME_BATCH_RENDERED') {
+                    framesRendered += e.data.type === 'FRAME_BATCH_RENDERED' ? e.data.count : 1;
                     if (framesRendered % 15 === 0 || framesRendered === totalFrames) {
                         const elapsed = (performance.now() - frameRenderStartTime) / 1000;
                         const renderFps = framesRendered / elapsed || 0;
@@ -492,10 +493,9 @@ export function useExportService({
             frameRenderStartTime = performance.now();
             framesRendered = 0;
 
-            const renderWorkerFrame = (
-                frameNum: number,
-                timestamp: number,
-                frequencyData: Uint8Array
+            const renderWorkerFrameBatch = (
+                batchId: number,
+                frames: Array<{ frameNum: number, timestamp: number, frequencyData: Uint8Array }>
             ) => new Promise<void>((resolve, reject) => {
                 let settled = false;
                 let cancelCheck: number | undefined;
@@ -508,7 +508,7 @@ export function useExportService({
                 };
 
                 const handler = (e: MessageEvent) => {
-                    if (e.data.type === 'FRAME_RENDERED' && e.data.frameNum === frameNum) {
+                    if (e.data.type === 'FRAME_BATCH_RENDERED' && e.data.batchId === batchId) {
                         cleanup();
                         resolve();
                     } else if (e.data.type === 'ERROR') {
@@ -525,36 +525,37 @@ export function useExportService({
                     }
                 }, 50);
 
+                const transfer = frames.map(frame => frame.frequencyData.buffer);
                 worker.postMessage({
-                    type: 'RENDER_FRAME',
+                    type: 'RENDER_FRAME_BATCH',
                     payload: {
-                        frameNum,
-                        timestamp,
-                        frequencyData
+                        batchId,
+                        frames
                     }
-                }, [frequencyData.buffer]);
+                }, transfer);
             });
 
-            // Feed FFT data loop. Preload the next frame's audio analysis while the worker renders
-            // the current frame, so the main thread and export worker do useful work in parallel.
-            let nextFrequencyData = frameRendererRef.current.getFrequencyDataForTime(0);
-
-            for (let frameNum = 0; frameNum < totalFrames; frameNum++) {
+            for (let batchStart = 0, batchId = 0; batchStart < totalFrames; batchStart += EXPORT_FRAME_BATCH_SIZE, batchId++) {
                 if (offlineRenderCancelledRef.current) break;
 
-                const timestamp = frameNum / fps;
-                const freqData = await nextFrequencyData;
+                const batchEnd = Math.min(totalFrames, batchStart + EXPORT_FRAME_BATCH_SIZE);
+                const frames = await Promise.all(
+                    Array.from({ length: batchEnd - batchStart }, async (_, index) => {
+                        const frameNum = batchStart + index;
+                        const timestamp = frameNum / fps;
+                        const freqData = await frameRendererRef.current!.getFrequencyDataForTime(timestamp);
 
-                if (frameNum + 1 < totalFrames) {
-                    nextFrequencyData = frameRendererRef.current.getFrequencyDataForTime((frameNum + 1) / fps);
-                }
+                        return {
+                            frameNum,
+                            timestamp,
+                            frequencyData: new Uint8Array(freqData || new Uint8Array(1024))
+                        };
+                    })
+                );
 
                 if (offlineRenderCancelledRef.current) break;
 
-                // We send a copy of freqData to be extremely safe, though postMessage clones anyway
-                const freqDataCopy = new Uint8Array(freqData || new Uint8Array(1024));
-
-                await renderWorkerFrame(frameNum, timestamp, freqDataCopy);
+                await renderWorkerFrameBatch(batchId, frames);
             }
 
             // Signal finish

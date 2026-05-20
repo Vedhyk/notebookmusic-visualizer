@@ -106,6 +106,13 @@ describe('useExportService', () => {
                     queueMicrotask(() => this.emit({ type: 'AUDIO_CHUNK_ENCODED', chunkIndex: message.payload.chunkIndex }));
                 } else if (message.type === 'RENDER_FRAME' && autoAcknowledgeFrames) {
                     queueMicrotask(() => this.emit({ type: 'FRAME_RENDERED', frameNum: message.payload.frameNum }));
+                } else if (message.type === 'RENDER_FRAME_BATCH' && autoAcknowledgeFrames) {
+                    queueMicrotask(() => this.emit({
+                        type: 'FRAME_BATCH_RENDERED',
+                        batchId: message.payload.batchId,
+                        count: message.payload.frames.length,
+                        lastFrameNum: message.payload.frames.at(-1)?.frameNum ?? -1,
+                    }));
                 } else if (message.type === 'FINISH') {
                     queueMicrotask(() => this.emit({ type: 'DONE', buffer: new ArrayBuffer(0) }));
                 }
@@ -221,7 +228,7 @@ describe('useExportService', () => {
         await act(async () => {
             renderPromise = result.current.startOfflineRender();
             await vi.waitFor(() => {
-                const frameMessages = workerInstances[0]?.messages.filter(message => message.type === 'RENDER_FRAME') || [];
+                const frameMessages = workerInstances[0]?.messages.filter(message => message.type === 'RENDER_FRAME_BATCH') || [];
                 expect(frameMessages).toHaveLength(1);
             });
         });
@@ -237,7 +244,7 @@ describe('useExportService', () => {
         });
 
         act(() => {
-            workerInstances[0].emit({ type: 'FRAME_RENDERED', frameNum: 0 });
+            workerInstances[0].emit({ type: 'FRAME_BATCH_RENDERED', batchId: 0, count: 1, lastFrameNum: 0 });
         });
 
         await act(async () => {
@@ -337,7 +344,7 @@ describe('useExportService', () => {
         }
     });
 
-    it('queues each frame during offline render', async () => {
+    it('queues frames in bounded batches during offline render', async () => {
         const settings = {
             ...DEFAULT_STATE,
             videoSettings: {
@@ -353,12 +360,12 @@ describe('useExportService', () => {
         });
 
         expect(workerInstances).toHaveLength(1);
-        const frameMessages = workerInstances[0].messages.filter(message => message.type === 'RENDER_FRAME');
-        expect(frameMessages).toHaveLength(4);
-        expect(frameMessages.map(message => message.payload.frameNum)).toEqual([0, 1, 2, 3]);
+        const frameMessages = workerInstances[0].messages.filter(message => message.type === 'RENDER_FRAME_BATCH');
+        expect(frameMessages).toHaveLength(1);
+        expect(frameMessages[0].payload.frames.map((frame: any) => frame.frameNum)).toEqual([0, 1, 2, 3]);
     });
 
-    it('waits for each offline frame before queuing the next one', async () => {
+    it('waits for each offline frame batch before queuing the next one', async () => {
         autoAcknowledgeFrames = false;
         const settings = {
             ...DEFAULT_STATE,
@@ -374,7 +381,7 @@ describe('useExportService', () => {
         await act(async () => {
             renderPromise = result.current.startOfflineRender();
             await vi.waitFor(() => {
-                const frameMessages = workerInstances[0]?.messages.filter(message => message.type === 'RENDER_FRAME') || [];
+                const frameMessages = workerInstances[0]?.messages.filter(message => message.type === 'RENDER_FRAME_BATCH') || [];
                 expect(frameMessages).toHaveLength(1);
             });
         });
@@ -382,45 +389,18 @@ describe('useExportService', () => {
         expect(workerInstances[0].messages.filter(message => message.type === 'FINISH')).toHaveLength(0);
 
         act(() => {
-            workerInstances[0].emit({ type: 'FRAME_RENDERED', frameNum: 0 });
-        });
-
-        await vi.waitFor(() => {
-            const frameMessages = workerInstances[0].messages.filter(message => message.type === 'RENDER_FRAME');
-            expect(frameMessages).toHaveLength(2);
-        });
-
-        act(() => {
-            workerInstances[0].emit({ type: 'FRAME_RENDERED', frameNum: 1 });
-        });
-
-        await vi.waitFor(() => {
-            const frameMessages = workerInstances[0].messages.filter(message => message.type === 'RENDER_FRAME');
-            expect(frameMessages).toHaveLength(3);
-        });
-
-        act(() => {
-            workerInstances[0].emit({ type: 'FRAME_RENDERED', frameNum: 2 });
-        });
-
-        await vi.waitFor(() => {
-            const frameMessages = workerInstances[0].messages.filter(message => message.type === 'RENDER_FRAME');
-            expect(frameMessages).toHaveLength(4);
-        });
-
-        act(() => {
-            workerInstances[0].emit({ type: 'FRAME_RENDERED', frameNum: 3 });
+            workerInstances[0].emit({ type: 'FRAME_BATCH_RENDERED', batchId: 0, count: 4, lastFrameNum: 3 });
         });
 
         await act(async () => {
             await renderPromise!;
         });
 
-        expect(workerInstances[0].messages.filter(message => message.type === 'RENDER_FRAME')).toHaveLength(4);
+        expect(workerInstances[0].messages.filter(message => message.type === 'RENDER_FRAME_BATCH')).toHaveLength(1);
         expect(workerInstances[0].messages.filter(message => message.type === 'FINISH')).toHaveLength(1);
     });
 
-    it('prepares the next frame audio analysis while the worker renders the current frame', async () => {
+    it('prepares each frame in the next bounded batch before worker rendering', async () => {
         autoAcknowledgeFrames = false;
         const settings = {
             ...DEFAULT_STATE,
@@ -435,14 +415,16 @@ describe('useExportService', () => {
         await act(async () => {
             result.current.startOfflineRender();
             await vi.waitFor(() => {
-                const frameMessages = workerInstances[0]?.messages.filter(message => message.type === 'RENDER_FRAME') || [];
+                const frameMessages = workerInstances[0]?.messages.filter(message => message.type === 'RENDER_FRAME_BATCH') || [];
                 expect(frameMessages).toHaveLength(1);
             });
         });
 
-        expect(frameRendererInstances[0].getFrequencyDataForTime).toHaveBeenCalledTimes(2);
+        expect(frameRendererInstances[0].getFrequencyDataForTime).toHaveBeenCalledTimes(4);
         expect(frameRendererInstances[0].getFrequencyDataForTime).toHaveBeenNthCalledWith(1, 0);
         expect(frameRendererInstances[0].getFrequencyDataForTime).toHaveBeenNthCalledWith(2, 0.25);
+        expect(frameRendererInstances[0].getFrequencyDataForTime).toHaveBeenNthCalledWith(3, 0.5);
+        expect(frameRendererInstances[0].getFrequencyDataForTime).toHaveBeenNthCalledWith(4, 0.75);
 
         act(() => {
             result.current.cancelOfflineRender();

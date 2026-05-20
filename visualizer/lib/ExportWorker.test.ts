@@ -161,4 +161,57 @@ describe('ExportWorker', () => {
 
         expect(mockState.addVideoFrame.mock.calls.map(call => call[1])).toEqual([true, false, true]);
     });
+
+    it('renders frame batches sequentially and reports one batch acknowledgement', async () => {
+        await (globalThis.self as any).onmessage({
+            data: {
+                type: 'INIT',
+                payload: {
+                    canvas: { getContext: vi.fn(() => ({})) },
+                    width: 1280,
+                    height: 720,
+                    settings: {
+                        ...DEFAULT_STATE,
+                        videoSettings: {
+                            ...DEFAULT_STATE.videoSettings,
+                            fps: 2,
+                        }
+                    },
+                    lyrics: [],
+                    duration: 5,
+                    bgImageBitmap: null,
+                    logoImageBitmap: null,
+                    sampleRate: 44100,
+                    audioChannels: 2,
+                    outputMode: 'file',
+                }
+            }
+        } as MessageEvent);
+
+        globalThis.VideoFrame = vi.fn(function VideoFrameMock() {
+            return { close: vi.fn() };
+        }) as any;
+
+        await (globalThis.self as any).onmessage({
+            data: {
+                type: 'RENDER_FRAME_BATCH',
+                payload: {
+                    batchId: 5,
+                    frames: [
+                        { frameNum: 0, timestamp: 0, frequencyData: new Uint8Array(1024) },
+                        { frameNum: 1, timestamp: 0.5, frequencyData: new Uint8Array(1024) },
+                        { frameNum: 2, timestamp: 1, frequencyData: new Uint8Array(1024) },
+                    ],
+                }
+            }
+        } as MessageEvent);
+
+        expect(mockState.addVideoFrame).toHaveBeenCalledTimes(3);
+        expect(mockState.postMessage).toHaveBeenCalledWith({
+            type: 'FRAME_BATCH_RENDERED',
+            batchId: 5,
+            count: 3,
+            lastFrameNum: 2,
+        });
+    });
 });

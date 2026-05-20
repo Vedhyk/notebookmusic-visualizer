@@ -152,6 +152,13 @@ describe('App export flow', () => {
                     queueMicrotask(() => this.emit({ type: 'AUDIO_CHUNK_ENCODED', chunkIndex: message.payload.chunkIndex }));
                 } else if (message.type === 'RENDER_FRAME') {
                     queueMicrotask(() => this.emit({ type: 'FRAME_RENDERED', frameNum: message.payload.frameNum }));
+                } else if (message.type === 'RENDER_FRAME_BATCH') {
+                    queueMicrotask(() => this.emit({
+                        type: 'FRAME_BATCH_RENDERED',
+                        batchId: message.payload.batchId,
+                        count: message.payload.frames.length,
+                        lastFrameNum: message.payload.frames.at(-1)?.frameNum ?? -1,
+                    }));
                 } else if (message.type === 'FINISH') {
                     queueMicrotask(() => this.emit({ type: 'DONE', buffer: new ArrayBuffer(0) }));
                 }
@@ -199,8 +206,9 @@ describe('App export flow', () => {
             expect(workerInstances[0].messages.some(message => message.type === 'FINISH')).toBe(true);
         });
 
-        const frameMessages = workerInstances[0].messages.filter(message => message.type === 'RENDER_FRAME');
+        const frameMessages = workerInstances[0].messages.filter(message => message.type === 'RENDER_FRAME_BATCH');
         expect(frameMessages.length).toBeGreaterThan(0);
+        expect(frameMessages[0].payload.frames.length).toBeGreaterThan(0);
         const initIndex = workerInstances[0].messages.findIndex(message => message.type === 'INIT');
         expect(workerInstances[0].messages[initIndex].payload.outputMode).toBe('file');
         expect(workerInstances[0].messages[initIndex].payload.fileStream).toBeUndefined();

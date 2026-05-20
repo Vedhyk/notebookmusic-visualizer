@@ -53,6 +53,36 @@ const drainMp4Writes = async (force: boolean = false) => {
     if (writes.length > 0) await Promise.all(writes);
 };
 
+const renderAndEncodeFrame = async (
+    frameNum: number,
+    timestamp: number,
+    frequencyData: Uint8Array
+) => {
+    if (!renderer || !ctx || !encoder || !currentSettings || !offscreenCanvas) return;
+
+    renderer.render(
+        ctx,
+        offscreenCanvas.width,
+        offscreenCanvas.height,
+        currentSettings,
+        currentLyrics,
+        timestamp,
+        videoDuration,
+        frequencyData,
+        bgImageBitmap,
+        logoImageBitmap
+    );
+
+    const videoFrame = new VideoFrame(offscreenCanvas, {
+        timestamp: timestamp * 1_000_000,
+        duration: (1 / currentSettings.videoSettings!.fps) * 1_000_000
+    });
+
+    const keyFrame = frameNum % Math.max(1, currentSettings.videoSettings!.fps * 2) === 0;
+    await encoder.addVideoFrame(videoFrame, keyFrame);
+    await drainMp4Writes();
+};
+
 self.onmessage = async (e: MessageEvent) => {
     const { type, payload } = e.data;
 
@@ -103,32 +133,26 @@ self.onmessage = async (e: MessageEvent) => {
 
             const { frameNum, timestamp, frequencyData } = payload;
 
-            // Draw frame to offscreen canvas
-            renderer.render(
-                ctx,
-                offscreenCanvas.width,
-                offscreenCanvas.height,
-                currentSettings,
-                currentLyrics,
-                timestamp,
-                videoDuration,
-                frequencyData,
-                bgImageBitmap,
-                logoImageBitmap
-            );
-
-            // Create VideoFrame from offscreen canvas
-            const videoFrame = new VideoFrame(offscreenCanvas, {
-                timestamp: timestamp * 1_000_000, // microseconds
-                duration: (1 / currentSettings.videoSettings!.fps) * 1_000_000
-            });
-
-            const keyFrame = frameNum % Math.max(1, currentSettings.videoSettings!.fps * 2) === 0;
-            await encoder.addVideoFrame(videoFrame, keyFrame);
-            await drainMp4Writes();
+            await renderAndEncodeFrame(frameNum, timestamp, frequencyData);
 
             // Tell main thread we finished this frame so it can update progress
             self.postMessage({ type: 'FRAME_RENDERED', frameNum });
+        }
+
+        else if (type === 'RENDER_FRAME_BATCH') {
+            if (!renderer || !ctx || !encoder || !currentSettings || !offscreenCanvas) return;
+
+            const { batchId, frames } = payload;
+            for (const frame of frames) {
+                await renderAndEncodeFrame(frame.frameNum, frame.timestamp, frame.frequencyData);
+            }
+
+            self.postMessage({
+                type: 'FRAME_BATCH_RENDERED',
+                batchId,
+                count: frames.length,
+                lastFrameNum: frames.at(-1)?.frameNum ?? -1
+            });
         }
 
         else if (type === 'ENCODE_AUDIO') {
