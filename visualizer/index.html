@@ -16,6 +16,40 @@
         .custom-scrollbar::-webkit-scrollbar-thumb:hover { background: #4a4559; }
         
         body { margin: 0; background: #0f0e17; overflow: hidden; }
+        .deploy-warning {
+            min-height: 100vh;
+            display: grid;
+            place-items: center;
+            padding: 24px;
+            box-sizing: border-box;
+            color: #f5f3ff;
+            font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+            background: radial-gradient(circle at top left, rgba(192, 38, 211, 0.24), transparent 36%), #0f0e17;
+        }
+        .deploy-warning__panel {
+            max-width: 640px;
+            border: 1px solid rgba(255, 255, 255, 0.14);
+            border-radius: 16px;
+            padding: 28px;
+            background: rgba(24, 20, 36, 0.92);
+            box-shadow: 0 24px 80px rgba(0, 0, 0, 0.38);
+        }
+        .deploy-warning h1 {
+            margin: 0 0 12px;
+            font-size: 24px;
+            line-height: 1.2;
+        }
+        .deploy-warning p {
+            margin: 0 0 14px;
+            color: #c4b5fd;
+            line-height: 1.6;
+        }
+        .deploy-warning code {
+            color: #fff;
+            background: rgba(255, 255, 255, 0.1);
+            border-radius: 6px;
+            padding: 2px 6px;
+        }
     </style>
 <script type="importmap">
 {
@@ -31,7 +65,15 @@
 <link rel="stylesheet" href="/index.css">
 </head>
 <body>
-    <div id="root"></div>
+    <div id="root">
+        <div class="deploy-warning">
+            <div class="deploy-warning__panel">
+                <h1>Deployment is serving source files</h1>
+                <p>This page must be built before hosting. In Cloudflare Pages, set the root directory to <code>/</code>, build command to <code>npm run build</code>, and build output directory to <code>dist</code>.</p>
+                <p>If you see this message on the live site, Cloudflare is not serving the generated Vite output yet.</p>
+            </div>
+        </div>
+    </div>
 <script type="module" src="/index.tsx"></script>
 </body>
 </html>

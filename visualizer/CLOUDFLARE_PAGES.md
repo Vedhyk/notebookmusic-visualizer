@@ -24,6 +24,8 @@ Alternative subdirectory setup:
 
 Do not use `npx wrangler deploy` as the deploy command for this Pages project. That command is for Workers deploys and will fail before the static Vite output is uploaded. For manual Pages direct upload from your computer, use `npm run deploy:pages`.
 
+If the browser console shows requests for `/index.css` or `/index.tsx`, Cloudflare is serving the Vite source folder instead of the build output. Fix the Pages project settings above, save them, then trigger a new deployment from the latest `main` commit.
+
 ## Notes
 
 - The MP4 export runs in the browser with WebCodecs and the File System Access API, so Cloudflare only needs to host static files.
