@@ -117,6 +117,25 @@ class MediaRecorderMock {
 }
 global.MediaRecorder = MediaRecorderMock as any;
 
+class VideoEncoderMock {
+    static isConfigSupported = vi.fn(async (config: VideoEncoderConfig) => ({ supported: true, config }));
+    encodeQueueSize = 0;
+    constructor(_options: VideoEncoderInit) { }
+    configure = vi.fn(async () => { });
+    encode = vi.fn();
+    flush = vi.fn(async () => { });
+}
+
+class AudioEncoderMock {
+    encodeQueueSize = 0;
+    constructor(_options: AudioEncoderInit) { }
+    configure = vi.fn(async () => { });
+    encode = vi.fn();
+    flush = vi.fn(async () => { });
+}
+
+global.VideoEncoder = VideoEncoderMock as any;
+global.AudioEncoder = AudioEncoderMock as any;
 
 // Mock Worker
 class WorkerMock {
@@ -186,5 +205,4 @@ vi.mock('@ffmpeg/util', () => ({
 }));
 
 global.alert = vi.fn();
-
 

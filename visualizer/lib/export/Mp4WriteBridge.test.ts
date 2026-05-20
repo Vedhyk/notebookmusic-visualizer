@@ -35,4 +35,19 @@ describe('Mp4WriteBridge', () => {
         expect(stream.abort).toHaveBeenCalledTimes(1);
         expect(stream.close).not.toHaveBeenCalled();
     });
+
+    it('can abort if final close fails', async () => {
+        const stream = {
+            write: vi.fn().mockResolvedValue(undefined),
+            close: vi.fn().mockRejectedValue(new Error('disk full')),
+            abort: vi.fn().mockResolvedValue(undefined),
+        } as unknown as FileSystemWritableFileStream;
+
+        const bridge = new Mp4WriteBridge(stream);
+
+        await expect(bridge.close()).rejects.toThrow('disk full');
+        await bridge.abort();
+
+        expect(stream.abort).toHaveBeenCalledTimes(1);
+    });
 });

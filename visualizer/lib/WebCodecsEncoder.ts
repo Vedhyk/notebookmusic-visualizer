@@ -18,6 +18,12 @@ export interface Mp4StreamOutput {
     chunkSize?: number;
 }
 
+const H264_CODEC_BY_PROFILE: Record<string, string> = {
+    baseline: 'avc1.42E01F',
+    main: 'avc1.4D401F',
+    high: 'avc1.640028'
+};
+
 export class WebCodecsEncoder {
     private muxer: Muxer<StreamTarget | ArrayBufferTarget> | null = null;
     private videoEncoder: VideoEncoder | null = null;
@@ -43,6 +49,8 @@ export class WebCodecsEncoder {
      * Initialize the encoder session
      */
     async start(settings: VideoSettings, output?: Mp4StreamOutput, audioConfig?: AudioEncodingConfig) {
+        await this.load();
+
         this.globalTimestampOffset = 0;
         const sampleRate = audioConfig?.sampleRate || 48000;
         const numberOfChannels = audioConfig?.numberOfChannels || 2;
@@ -78,15 +86,17 @@ export class WebCodecsEncoder {
             error: (e) => console.error("Video encoding error:", e)
         });
 
-        // H.264 High Profile
-        await this.videoEncoder.configure({
-            codec: 'avc1.640034',
+        const baseVideoConfig: VideoEncoderConfig = {
+            codec: H264_CODEC_BY_PROFILE[settings.profile] || H264_CODEC_BY_PROFILE.high,
             width: this.width,
             height: this.height,
             bitrate: (settings.bitrate || 12) * 1_000_000,
             framerate: settings.fps,
             hardwareAcceleration: 'prefer-hardware'
-        });
+        };
+
+        const videoConfig = await this.getSupportedVideoConfig(baseVideoConfig);
+        await this.videoEncoder.configure(videoConfig);
 
         // 3. Initialize Audio Encoder
         this.audioEncoder = new AudioEncoder({
@@ -102,6 +112,28 @@ export class WebCodecsEncoder {
         });
 
         this.isConfigured = true;
+    }
+
+    private async getSupportedVideoConfig(config: VideoEncoderConfig): Promise<VideoEncoderConfig> {
+        const candidates: VideoEncoderConfig[] = [
+            config,
+            { ...config, codec: H264_CODEC_BY_PROFILE.high },
+            { ...config, codec: H264_CODEC_BY_PROFILE.main },
+            { ...config, codec: H264_CODEC_BY_PROFILE.baseline },
+        ];
+
+        if (typeof VideoEncoder.isConfigSupported !== 'function') {
+            return candidates[0];
+        }
+
+        for (const candidate of candidates) {
+            try {
+                const support = await VideoEncoder.isConfigSupported(candidate);
+                if (support.supported) return support.config || candidate;
+            } catch (_) { }
+        }
+
+        throw new Error('H.264 MP4 export is not supported by this browser/GPU configuration.');
     }
 
     /**

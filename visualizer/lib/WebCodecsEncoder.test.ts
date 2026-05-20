@@ -7,6 +7,7 @@ const mockState = vi.hoisted(() => ({
     videoConfigs: [] as any[],
     audioConfigs: [] as any[],
     audioDataOptions: [] as any[],
+    isConfigSupported: vi.fn(),
 }));
 
 vi.mock('mp4-muxer', () => {
@@ -44,8 +45,14 @@ describe('WebCodecsEncoder', () => {
         mockState.videoConfigs.length = 0;
         mockState.audioConfigs.length = 0;
         mockState.audioDataOptions.length = 0;
+        mockState.isConfigSupported.mockReset();
+        mockState.isConfigSupported.mockImplementation(async (config: VideoEncoderConfig) => ({
+            supported: true,
+            config,
+        }));
 
         class VideoEncoderMock {
+            static isConfigSupported = mockState.isConfigSupported;
             encodeQueueSize = 0;
             constructor(_options: VideoEncoderInit) { }
             configure = vi.fn(async (config: VideoEncoderConfig) => {
@@ -126,6 +133,25 @@ describe('WebCodecsEncoder', () => {
             chunked: true,
             chunkSize: 1024 * 1024,
         });
+    });
+
+    it('falls back to a supported H.264 profile before configuring video', async () => {
+        mockState.isConfigSupported.mockImplementation(async (config: VideoEncoderConfig) => ({
+            supported: config.codec === 'avc1.4D401F',
+            config,
+        }));
+        const encoder = new WebCodecsEncoder(1280, 720);
+
+        await encoder.start(DEFAULT_STATE.videoSettings);
+
+        expect(mockState.videoConfigs[0].codec).toBe('avc1.4D401F');
+    });
+
+    it('fails with a clear error when H.264 export is unsupported', async () => {
+        mockState.isConfigSupported.mockResolvedValue({ supported: false });
+        const encoder = new WebCodecsEncoder(1280, 720);
+
+        await expect(encoder.start(DEFAULT_STATE.videoSettings)).rejects.toThrow('H.264 MP4 export is not supported');
     });
 
     it('starts raw audio at timestamp zero by default', async () => {

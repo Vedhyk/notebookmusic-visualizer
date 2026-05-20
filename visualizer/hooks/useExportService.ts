@@ -7,6 +7,18 @@ import { fetchFile, toBlobURL } from '@ffmpeg/util';
 
 const AUDIO_TRANSFER_CHUNK_SECONDS = 10;
 
+const getOfflineExportCompatibilityError = (): string | null => {
+    if (typeof Worker === 'undefined') return 'Web Workers are not available in this browser.';
+    if (typeof OffscreenCanvas === 'undefined') return 'OffscreenCanvas is not available in this browser.';
+    if (typeof VideoEncoder === 'undefined' || typeof AudioEncoder === 'undefined') {
+        return 'WebCodecs MP4 export is not available in this browser. Please use the latest Chrome or Edge.';
+    }
+    if (!('showSaveFilePicker' in window)) {
+        return 'Direct MP4 saving is not available in this browser. Please use Chrome or Edge for long MP4 export.';
+    }
+    return null;
+};
+
 export interface UseExportServiceProps {
     settings: AppState;
     setSettings: React.Dispatch<React.SetStateAction<AppState>>;
@@ -209,6 +221,12 @@ export function useExportService({
         if (!canvasRef.current || !audioCtx || !audioBuffer) return;
 
         try {
+            const compatibilityError = getOfflineExportCompatibilityError();
+            if (compatibilityError) {
+                alert('Offline rendering failed: ' + compatibilityError);
+                return;
+            }
+
             offlineRenderCancelledRef.current = false;
             setIsRendering(true);
             setOfflineRenderProgress({
@@ -272,18 +290,23 @@ export function useExportService({
                     // Create a writable stream to the user's hard drive
                     fileStream = await fileHandle.createWritable();
                     offlineWriteBridgeRef.current = new Mp4WriteBridge(fileStream);
-                } else {
-                    console.warn("FileSystem API not supported. Falling back to in-memory rendering.");
                 }
             } catch (e) {
                 // User cancelled the save dialog
                 console.log("User cancelled save", e);
+                if ((e as DOMException)?.name !== 'AbortError') {
+                    alert('Offline rendering failed: Could not open the output MP4 file.');
+                }
                 worker.terminate();
                 offlineWorkerRef.current = null;
                 offlineRenderCancelledRef.current = true;
                 setOfflineRenderProgress(null);
                 setIsRendering(false);
                 return;
+            }
+
+            if (!fileStream) {
+                throw new Error('Could not open the output MP4 file.');
             }
 
             let framesRendered = 0;
@@ -336,22 +359,17 @@ export function useExportService({
                         });
                     }
                 } else if (e.data.type === 'DONE') {
-                    if (fileStream) {
+                    try {
                         await offlineWriteBridgeRef.current?.close();
                         offlineWriteBridgeRef.current = null;
                         alert('Video saved successfully! ✅');
-                    } else if (e.data.buffer) {
-                        // Fallback: Download the buffer generated in memory
-                        const blob = new Blob([e.data.buffer], { type: 'video/mp4' });
-                        const url = URL.createObjectURL(blob);
-                        const a = document.createElement('a');
-                        a.href = url;
-                        a.download = `notebookmusic_export_${Date.now()}.mp4`;
-                        document.body.appendChild(a);
-                        a.click();
-                        document.body.removeChild(a);
-                        URL.revokeObjectURL(url);
-                        alert('Video rendered and downloaded successfully! ✅');
+                    } catch (error) {
+                        console.error("MP4 file close failed:", error);
+                        alert("Export Error: Failed to finalize the MP4 file on disk.");
+                        try {
+                            await offlineWriteBridgeRef.current?.abort();
+                        } catch (_) { }
+                        offlineWriteBridgeRef.current = null;
                     }
 
                     worker.terminate();
@@ -397,7 +415,7 @@ export function useExportService({
                     logoImageBitmap: logoBitmap,
                     sampleRate: audioBuffer.sampleRate,
                     audioChannels: audioBuffer.numberOfChannels,
-                    outputMode: fileStream ? 'file' : 'buffer'
+                    outputMode: 'file'
                 }
             }, initTransfer);
 

@@ -123,7 +123,8 @@ self.onmessage = async (e: MessageEvent) => {
                 duration: (1 / currentSettings.videoSettings!.fps) * 1_000_000
             });
 
-            await encoder.addVideoFrame(videoFrame);
+            const keyFrame = frameNum % Math.max(1, currentSettings.videoSettings!.fps * 2) === 0;
+            await encoder.addVideoFrame(videoFrame, keyFrame);
             await drainMp4Writes();
 
             // Tell main thread we finished this frame so it can update progress

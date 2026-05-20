@@ -193,6 +193,18 @@ describe('useExportService', () => {
         expect(workerInstances[0].transfers[initIndex]).not.toContain(fileStreamMock);
     });
 
+    it('stops before creating a worker when direct MP4 saving is unavailable', async () => {
+        delete (window as any).showSaveFilePicker;
+        const { result } = renderHook(() => useExportService(mockProps as any));
+
+        await act(async () => {
+            await result.current.startOfflineRender();
+        });
+
+        expect(workerInstances).toHaveLength(0);
+        expect(window.alert).toHaveBeenCalledWith(expect.stringContaining('Direct MP4 saving is not available'));
+    });
+
     it('writes worker MP4 chunks to the selected file stream and acknowledges them', async () => {
         autoAcknowledgeFrames = false;
         const settings = {
@@ -233,6 +245,26 @@ describe('useExportService', () => {
         });
 
         expect(fileStreamMock.close).toHaveBeenCalledTimes(1);
+    });
+
+    it('aborts the selected file if final MP4 close fails', async () => {
+        fileStreamMock.close = vi.fn().mockRejectedValue(new Error('disk full')) as any;
+        const settings = {
+            ...DEFAULT_STATE,
+            videoSettings: {
+                ...DEFAULT_STATE.videoSettings,
+                fps: 1,
+                renderMode: 'offline' as const,
+            }
+        };
+        const { result } = renderHook(() => useExportService({ ...mockProps, settings } as any));
+
+        await act(async () => {
+            await result.current.startOfflineRender();
+        });
+
+        expect(fileStreamMock.abort).toHaveBeenCalledTimes(1);
+        expect(window.alert).toHaveBeenCalledWith('Export Error: Failed to finalize the MP4 file on disk.');
     });
 
     it('transfers copied audio channel buffers to the worker without cloning them', async () => {

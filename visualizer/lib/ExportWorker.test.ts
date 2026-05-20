@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_STATE } from '../constants';
 
 const mockState = vi.hoisted(() => ({
+    addVideoFrame: vi.fn(),
     encodeRawAudio: vi.fn(),
     start: vi.fn(),
     postMessage: vi.fn(),
@@ -19,13 +20,15 @@ vi.mock('./WebCodecsEncoder', () => ({
         start = mockState.start;
         encodeRawAudio = mockState.encodeRawAudio;
         finish = vi.fn();
-        addVideoFrame = vi.fn();
+        addVideoFrame = mockState.addVideoFrame;
     }
 }));
 
 describe('ExportWorker', () => {
     beforeEach(async () => {
         vi.resetModules();
+        mockState.addVideoFrame.mockReset();
+        mockState.addVideoFrame.mockResolvedValue(undefined);
         mockState.encodeRawAudio.mockReset();
         mockState.encodeRawAudio.mockResolvedValue(undefined);
         mockState.start.mockReset();
@@ -111,5 +114,51 @@ describe('ExportWorker', () => {
                 payload: { id: 1 },
             }
         } as MessageEvent);
+    });
+
+    it('marks the first rendered frame and interval frames as keyframes', async () => {
+        await (globalThis.self as any).onmessage({
+            data: {
+                type: 'INIT',
+                payload: {
+                    canvas: { getContext: vi.fn(() => ({})) },
+                    width: 1280,
+                    height: 720,
+                    settings: {
+                        ...DEFAULT_STATE,
+                        videoSettings: {
+                            ...DEFAULT_STATE.videoSettings,
+                            fps: 2,
+                        }
+                    },
+                    lyrics: [],
+                    duration: 5,
+                    bgImageBitmap: null,
+                    logoImageBitmap: null,
+                    sampleRate: 44100,
+                    audioChannels: 2,
+                    outputMode: 'file',
+                }
+            }
+        } as MessageEvent);
+
+        globalThis.VideoFrame = vi.fn(function VideoFrameMock() {
+            return { close: vi.fn() };
+        }) as any;
+
+        for (const frameNum of [0, 1, 4]) {
+            await (globalThis.self as any).onmessage({
+                data: {
+                    type: 'RENDER_FRAME',
+                    payload: {
+                        frameNum,
+                        timestamp: frameNum / 2,
+                        frequencyData: new Uint8Array(1024),
+                    }
+                }
+            } as MessageEvent);
+        }
+
+        expect(mockState.addVideoFrame.mock.calls.map(call => call[1])).toEqual([true, false, true]);
     });
 });

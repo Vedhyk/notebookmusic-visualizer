@@ -26,14 +26,14 @@ export class Mp4WriteBridge {
     async close(): Promise<void> {
         if (this.closed || this.aborted) return;
 
-        this.closed = true;
         await this.stream.close();
+        this.closed = true;
     }
 
     async abort(): Promise<void> {
         if (this.closed || this.aborted) return;
 
-        this.aborted = true;
         await this.stream.abort();
+        this.aborted = true;
     }
 }
