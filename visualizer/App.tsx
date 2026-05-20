@@ -1,8 +1,9 @@
-import React, { useState, useCallback, useRef } from 'react';
+import React, { useState, useCallback, useMemo, useRef } from 'react';
 import { useProjectState } from './hooks/useProjectState';
 import { useAudioPlayer } from './hooks/useAudioPlayer';
 import { useExportService } from './hooks/useExportService';
-import { EXPORT_PRESETS } from './constants';
+import { EXPORT_PRESETS, FORMATS } from './constants';
+import { estimateExportLoad } from './lib/export/exportLoadEstimate';
 
 // Sub-components
 import { AppHeader } from './components/AppHeader';
@@ -260,6 +261,36 @@ export default function App() {
     };
 
     const currentTrack = settings.playlist[settings.currentTrackIndex];
+    const exportLoadEstimate = useMemo(() => estimateExportLoad({
+        durationSeconds: duration,
+        format: FORMATS[settings.currentFormat],
+        videoSettings: settings.videoSettings
+    }), [duration, settings.currentFormat, settings.videoSettings]);
+
+    const applyExportPresetById = useCallback((id: string) => {
+        setExportPreset(id);
+        const preset = EXPORT_PRESETS[id];
+        if (preset) updateSetting('videoSettings', { ...settings.videoSettings, ...preset.settings });
+    }, [setExportPreset, settings.videoSettings, updateSetting]);
+
+    const handleExportClick = useCallback(() => {
+        if (settings.videoSettings.renderMode === 'offline' && exportLoadEstimate.recommendPresetId) {
+            const shouldApplySafePreset = window.confirm(
+                `${exportLoadEstimate.summary}\n${exportLoadEstimate.detail}\n\nOK: switch to 1h M1 Safe preset\nCancel: export anyway`
+            );
+
+            if (shouldApplySafePreset) {
+                applyExportPresetById(exportLoadEstimate.recommendPresetId);
+                return;
+            }
+        }
+
+        if (settings.videoSettings.renderMode === 'offline') {
+            startOfflineRender();
+        } else {
+            startRender();
+        }
+    }, [applyExportPresetById, exportLoadEstimate, settings.videoSettings.renderMode, startOfflineRender, startRender]);
 
     return (
         <div
@@ -287,7 +318,7 @@ export default function App() {
                 renderMode={settings.videoSettings.renderMode}
                 isRendering={isRendering}
                 hasDuration={duration > 0}
-                onExportClick={settings.videoSettings.renderMode === 'offline' ? startOfflineRender : startRender}
+                onExportClick={handleExportClick}
             />
 
             <div className="flex flex-1 overflow-hidden">
@@ -352,12 +383,9 @@ export default function App() {
                             logoLoaded={!!logoImage}
                             playTrack={playTrack}
                             EXPORT_PRESETS={EXPORT_PRESETS}
-                            applyExportPreset={(id) => {
-                                setExportPreset(id);
-                                const preset = EXPORT_PRESETS[id];
-                                if (preset) updateSetting('videoSettings', { ...settings.videoSettings, ...preset.settings });
-                            }}
+                            applyExportPreset={applyExportPresetById}
                             exportPreset={exportPreset}
+                            exportLoadEstimate={exportLoadEstimate}
                             showAdvancedExport={showAdvancedExport}
                             setShowAdvancedExport={setShowAdvancedExport}
                         />
