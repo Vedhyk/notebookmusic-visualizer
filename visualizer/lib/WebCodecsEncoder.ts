@@ -24,6 +24,9 @@ const H264_CODEC_BY_PROFILE: Record<string, string> = {
     high: 'avc1.640028'
 };
 
+const ENCODER_QUEUE_TIMEOUT_MS = 30_000;
+const wait = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
+
 export class WebCodecsEncoder {
     private muxer: Muxer<StreamTarget | ArrayBufferTarget> | null = null;
     private videoEncoder: VideoEncoder | null = null;
@@ -189,11 +192,12 @@ export class WebCodecsEncoder {
             frame.image.close();
 
             // Backpressure
-            if (this.videoEncoder.encodeQueueSize > 10) {
-                while (this.videoEncoder.encodeQueueSize > 2) {
-                    await new Promise(r => setTimeout(r, 10));
-                }
-            }
+            await this.waitForEncoderQueue(
+                () => this.videoEncoder?.encodeQueueSize || 0,
+                10,
+                2,
+                'Video'
+            );
 
             trackFrameIndex++;
 
@@ -228,11 +232,12 @@ export class WebCodecsEncoder {
         this.videoEncoder.encode(frame, { keyFrame });
         frame.close();
 
-        if (this.videoEncoder.encodeQueueSize > 10) {
-            while (this.videoEncoder.encodeQueueSize > 2) {
-                await new Promise(r => setTimeout(r, 10));
-            }
-        }
+        await this.waitForEncoderQueue(
+            () => this.videoEncoder?.encodeQueueSize || 0,
+            10,
+            2,
+            'Video'
+        );
     }
 
     /**
@@ -275,11 +280,12 @@ export class WebCodecsEncoder {
             this.audioEncoder.encode(audioData);
             audioData.close();
 
-            if (this.audioEncoder.encodeQueueSize > 50) {
-                while (this.audioEncoder.encodeQueueSize > 10) {
-                    await new Promise(r => setTimeout(r, 10));
-                }
-            }
+            await this.waitForEncoderQueue(
+                () => this.audioEncoder?.encodeQueueSize || 0,
+                50,
+                10,
+                'Audio'
+            );
         }
     }
 
@@ -352,11 +358,29 @@ export class WebCodecsEncoder {
             audioData.close();
 
             // Audio Backpressure
-            if (encoder.encodeQueueSize > 50) {
-                while (encoder.encodeQueueSize > 10) {
-                    await new Promise(r => setTimeout(r, 10));
-                }
+            await this.waitForEncoderQueue(
+                () => encoder.encodeQueueSize,
+                50,
+                10,
+                'Audio'
+            );
+        }
+    }
+
+    private async waitForEncoderQueue(
+        getQueueSize: () => number,
+        highWaterMark: number,
+        lowWaterMark: number,
+        label: 'Audio' | 'Video'
+    ) {
+        if (getQueueSize() <= highWaterMark) return;
+
+        const startedAt = Date.now();
+        while (getQueueSize() > lowWaterMark) {
+            if (Date.now() - startedAt >= ENCODER_QUEUE_TIMEOUT_MS) {
+                throw new Error(`${label} encoder queue stalled for ${ENCODER_QUEUE_TIMEOUT_MS / 1000}s.`);
             }
+            await wait(10);
         }
     }
 }

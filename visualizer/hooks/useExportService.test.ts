@@ -185,6 +185,48 @@ describe('useExportService', () => {
         expect(workerInstances[0].transfers[initIndex]).not.toContain(fileStreamMock);
     });
 
+    it('transfers export image bitmaps to the worker for ownership cleanup', async () => {
+        const bgBitmap = { close: vi.fn() };
+        const logoBitmap = { close: vi.fn() };
+        (global.createImageBitmap as any)
+            .mockResolvedValueOnce(bgBitmap)
+            .mockResolvedValueOnce(logoBitmap);
+        const { result } = renderHook(() => useExportService({
+            ...mockProps,
+            bgImage: { width: 100, height: 100 },
+            logoImage: { width: 100, height: 100 },
+        } as any));
+
+        await act(async () => {
+            await result.current.startOfflineRender();
+        });
+
+        const initIndex = workerInstances[0].messages.findIndex(message => message.type === 'INIT');
+        expect(workerInstances[0].transfers[initIndex]).toEqual(expect.arrayContaining([bgBitmap, logoBitmap]));
+    });
+
+    it('closes prepared image bitmaps if the save dialog is cancelled', async () => {
+        const bgBitmap = { close: vi.fn() };
+        const logoBitmap = { close: vi.fn() };
+        (global.createImageBitmap as any)
+            .mockResolvedValueOnce(bgBitmap)
+            .mockResolvedValueOnce(logoBitmap);
+        (window as any).showSaveFilePicker = vi.fn().mockRejectedValue(new DOMException('cancelled', 'AbortError'));
+        const { result } = renderHook(() => useExportService({
+            ...mockProps,
+            bgImage: { width: 100, height: 100 },
+            logoImage: { width: 100, height: 100 },
+        } as any));
+
+        await act(async () => {
+            await result.current.startOfflineRender();
+        });
+
+        expect(bgBitmap.close).toHaveBeenCalledTimes(1);
+        expect(logoBitmap.close).toHaveBeenCalledTimes(1);
+        expect(workerInstances[0].messages).toHaveLength(0);
+    });
+
     it('stops before creating a worker when direct MP4 saving is unavailable', async () => {
         delete (window as any).showSaveFilePicker;
         const { result } = renderHook(() => useExportService(mockProps as any));
@@ -382,6 +424,67 @@ describe('useExportService', () => {
         });
 
         expect(workerInstances[0].messages.filter(message => message.type === 'RENDER_FRAME_BATCH')).toHaveLength(1);
+        expect(workerInstances[0].messages.filter(message => message.type === 'FINISH')).toHaveLength(1);
+    });
+
+    it('keeps a bounded adaptive queue of frame batches in flight', async () => {
+        autoAcknowledgeFrames = false;
+        const sampleRate = 10;
+        const duration = 12;
+        const length = sampleRate * duration;
+        const channelData = [
+            new Float32Array(length),
+            new Float32Array(length),
+        ];
+        const settings = {
+            ...DEFAULT_STATE,
+            videoSettings: {
+                ...DEFAULT_STATE.videoSettings,
+                fps: 1,
+                renderMode: 'offline' as const,
+            }
+        };
+        const { result } = renderHook(() => useExportService({
+            ...mockProps,
+            settings,
+            audioBuffer: {
+                duration,
+                length,
+                sampleRate,
+                numberOfChannels: 2,
+                getChannelData: vi.fn((channel: number) => channelData[channel])
+            },
+            durationRef: { current: duration },
+        } as any));
+
+        let renderPromise: Promise<void>;
+        await act(async () => {
+            renderPromise = result.current.startOfflineRender();
+            await vi.waitFor(() => {
+                const frameMessages = workerInstances[0]?.messages.filter(message => message.type === 'RENDER_FRAME_BATCH') || [];
+                expect(frameMessages).toHaveLength(2);
+            });
+        });
+
+        expect(workerInstances[0].messages.filter(message => message.type === 'RENDER_FRAME_BATCH')).toHaveLength(2);
+
+        act(() => {
+            workerInstances[0].emit({ type: 'FRAME_BATCH_RENDERED', batchId: 0, count: 4, lastFrameNum: 3 });
+        });
+
+        await vi.waitFor(() => {
+            expect(workerInstances[0].messages.filter(message => message.type === 'RENDER_FRAME_BATCH')).toHaveLength(3);
+        });
+
+        act(() => {
+            workerInstances[0].emit({ type: 'FRAME_BATCH_RENDERED', batchId: 1, count: 4, lastFrameNum: 7 });
+            workerInstances[0].emit({ type: 'FRAME_BATCH_RENDERED', batchId: 2, count: 4, lastFrameNum: 11 });
+        });
+
+        await act(async () => {
+            await renderPromise!;
+        });
+
         expect(workerInstances[0].messages.filter(message => message.type === 'FINISH')).toHaveLength(1);
     });
 

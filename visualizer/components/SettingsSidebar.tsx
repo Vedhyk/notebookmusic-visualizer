@@ -94,6 +94,7 @@ export function SettingsSidebar({
     const loadTone = {
         idle: 'border-white/10 bg-white/5 text-neutral-400',
         safe: 'border-emerald-500/20 bg-emerald-500/10 text-emerald-200',
+        caution: 'border-sky-500/30 bg-sky-500/10 text-sky-200',
         heavy: 'border-amber-500/30 bg-amber-500/10 text-amber-200',
         extreme: 'border-red-500/30 bg-red-500/10 text-red-200'
     }[exportLoadEstimate.risk];

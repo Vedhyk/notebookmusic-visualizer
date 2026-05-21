@@ -83,6 +83,8 @@ export interface RenderProgress {
     fps: number; // Rendering speed (frames per second)
     estimatedSeconds: number;
     phase: 'audio' | 'capturing' | 'encoding' | 'finalizing';
+    batchSize?: number;
+    queuedBatches?: number;
 }
 
 export interface FrameData {

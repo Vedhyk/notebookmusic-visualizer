@@ -114,6 +114,23 @@ export const RenderProgressModal: React.FC<RenderProgressModalProps> = ({
                     </div>
                 </div>
 
+                {progress.phase === 'capturing' && (progress.batchSize || progress.queuedBatches) && (
+                    <div className="grid grid-cols-2 gap-4 mb-6">
+                        <div className="bg-[#13111c] rounded-lg p-3 text-center">
+                            <div className="text-xs text-neutral-500 mb-1">Batch Size</div>
+                            <div className="text-sm font-bold text-white">
+                                {progress.batchSize ?? '--'}
+                            </div>
+                        </div>
+                        <div className="bg-[#13111c] rounded-lg p-3 text-center">
+                            <div className="text-xs text-neutral-500 mb-1">Queued Batches</div>
+                            <div className="text-sm font-bold text-white">
+                                {progress.queuedBatches ?? '--'}
+                            </div>
+                        </div>
+                    </div>
+                )}
+
                 {/* Cancel Button */}
                 <button
                     onClick={onCancel}

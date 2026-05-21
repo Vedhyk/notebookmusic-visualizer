@@ -13,12 +13,14 @@ let currentSettings: AppState | null = null;
 let currentLyrics: LyricLine[] = [];
 let videoDuration: number = 0;
 let totalFrames: number = 0;
+let renderQueue: Promise<void> = Promise.resolve();
 
 let bgImageBitmap: ImageBitmap | null = null;
 let logoImageBitmap: ImageBitmap | null = null;
 
 const MAX_PENDING_MP4_WRITES = 8;
 const MP4_STREAM_CHUNK_SIZE = 16 * 1024 * 1024;
+const MP4_WRITE_ACK_TIMEOUT_MS = 30_000;
 
 let nextMp4ChunkId = 1;
 let pendingMp4WriteAcks: Promise<void>[] = [];
@@ -42,6 +44,7 @@ const resetWorkerState = () => {
     currentLyrics = [];
     videoDuration = 0;
     totalFrames = 0;
+    renderQueue = Promise.resolve();
 };
 
 const resetMp4WriteState = () => {
@@ -65,7 +68,21 @@ const queueMp4Chunk = (data: Uint8Array, position: number) => {
 const drainMp4Writes = async (force: boolean = false) => {
     if (!force && pendingMp4WriteAcks.length < MAX_PENDING_MP4_WRITES) return;
     const writes = pendingMp4WriteAcks.splice(0);
-    if (writes.length > 0) await Promise.all(writes);
+    if (writes.length === 0) return;
+
+    let timeoutId: ReturnType<typeof setTimeout> | undefined;
+    try {
+        await Promise.race([
+            Promise.all(writes),
+            new Promise<never>((_, reject) => {
+                timeoutId = setTimeout(() => {
+                    reject(new Error('Timed out while waiting for MP4 disk writes to finish.'));
+                }, MP4_WRITE_ACK_TIMEOUT_MS);
+            })
+        ]);
+    } finally {
+        if (timeoutId !== undefined) clearTimeout(timeoutId);
+    }
 };
 
 const renderAndEncodeFrame = async (
@@ -160,16 +177,20 @@ self.onmessage = async (e: MessageEvent) => {
             if (!renderer || !ctx || !encoder || !currentSettings || !offscreenCanvas) return;
 
             const { batchId, frames } = payload;
-            for (const frame of frames) {
-                await renderAndEncodeFrame(frame.frameNum, frame.timestamp, frame.frequencyData);
-            }
+            renderQueue = renderQueue.then(async () => {
+                for (const frame of frames) {
+                    await renderAndEncodeFrame(frame.frameNum, frame.timestamp, frame.frequencyData);
+                }
 
-            self.postMessage({
-                type: 'FRAME_BATCH_RENDERED',
-                batchId,
-                count: frames.length,
-                lastFrameNum: frames.at(-1)?.frameNum ?? -1
+                self.postMessage({
+                    type: 'FRAME_BATCH_RENDERED',
+                    batchId,
+                    count: frames.length,
+                    lastFrameNum: frames.at(-1)?.frameNum ?? -1
+                });
             });
+
+            await renderQueue;
         }
 
         else if (type === 'ENCODE_AUDIO') {

@@ -214,4 +214,66 @@ describe('ExportWorker', () => {
             lastFrameNum: 2,
         });
     });
+
+    it('reports an error instead of hanging when MP4 write acknowledgements stall', async () => {
+        vi.useFakeTimers();
+
+        try {
+            await (globalThis.self as any).onmessage({
+                data: {
+                    type: 'INIT',
+                    payload: {
+                        canvas: { getContext: vi.fn(() => ({})) },
+                        width: 1280,
+                        height: 720,
+                        settings: {
+                            ...DEFAULT_STATE,
+                            videoSettings: {
+                                ...DEFAULT_STATE.videoSettings,
+                                fps: 2,
+                            }
+                        },
+                        lyrics: [],
+                        duration: 5,
+                        bgImageBitmap: null,
+                        logoImageBitmap: null,
+                        sampleRate: 44100,
+                        audioChannels: 2,
+                        outputMode: 'file',
+                    }
+                }
+            } as MessageEvent);
+
+            const streamOutput = mockState.start.mock.calls[0][1];
+            for (let index = 0; index < 8; index++) {
+                streamOutput.onChunk(new Uint8Array([index]), index);
+            }
+
+            globalThis.VideoFrame = vi.fn(function VideoFrameMock() {
+                return { close: vi.fn() };
+            }) as any;
+
+            const renderPromise = (globalThis.self as any).onmessage({
+                data: {
+                    type: 'RENDER_FRAME_BATCH',
+                    payload: {
+                        batchId: 9,
+                        frames: [
+                            { frameNum: 0, timestamp: 0, frequencyData: new Uint8Array(1024) },
+                        ],
+                    }
+                }
+            } as MessageEvent);
+
+            await vi.advanceTimersByTimeAsync(30_000);
+            await renderPromise;
+
+            expect(mockState.postMessage).toHaveBeenCalledWith({
+                type: 'ERROR',
+                error: 'Timed out while waiting for MP4 disk writes to finish.'
+            });
+        } finally {
+            vi.useRealTimers();
+        }
+    });
 });

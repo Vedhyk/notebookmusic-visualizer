@@ -110,6 +110,10 @@ export class VisualizerRenderer {
 
     // We intentionally keep an internal reference to last data
     private lastVolume = 0;
+    private staticBackgroundCache: {
+        key: string;
+        canvas: HTMLCanvasElement | OffscreenCanvas;
+    } | null = null;
 
     constructor() { }
 
@@ -216,7 +220,24 @@ export class VisualizerRenderer {
         ctx.shadowBlur = 0;
 
         // Background
-        if (settings.bgParams.type === 'image' && bgImage) {
+        const staticBackgroundKey = this.getStaticBackgroundCacheKey(W, H, settings);
+        let backgroundIncludesVignette = false;
+
+        if (staticBackgroundKey) {
+            if (!this.staticBackgroundCache || this.staticBackgroundCache.key !== staticBackgroundKey) {
+                const cacheCanvas = this.createStaticCanvas(W, H);
+                const cacheCtx = cacheCanvas.getContext('2d') as CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D | null;
+                if (cacheCtx) {
+                    this.drawStaticBackground(cacheCtx, W, H, settings);
+                    this.staticBackgroundCache = { key: staticBackgroundKey, canvas: cacheCanvas };
+                }
+            }
+
+            if (this.staticBackgroundCache?.key === staticBackgroundKey) {
+                ctx.drawImage(this.staticBackgroundCache.canvas, 0, 0, W, H);
+                backgroundIncludesVignette = true;
+            }
+        } else if (settings.bgParams.type === 'image' && bgImage) {
             let bgW = 0, bgH = 0;
             if ('videoWidth' in bgImage) {
                 bgW = (bgImage as HTMLVideoElement).videoWidth;
@@ -269,7 +290,7 @@ export class VisualizerRenderer {
             }
         }
 
-        if (settings.vizSettings.vignette > 0) {
+        if (settings.vizSettings.vignette > 0 && !backgroundIncludesVignette) {
             const vGrad = ctx.createRadialGradient(CX, CY, H * 0.3, CX, CY, Math.max(W, H) * 0.8);
             vGrad.addColorStop(0, 'rgba(0,0,0,0)');
             vGrad.addColorStop(1, `rgba(0,0,0,${settings.vizSettings.vignette})`);
@@ -1066,5 +1087,64 @@ export class VisualizerRenderer {
         ctx.arcTo(x, y + h, x, y, r);
         ctx.arcTo(x, y, x + w, y, r);
         ctx.closePath();
+    }
+
+    private createStaticCanvas(W: number, H: number): HTMLCanvasElement | OffscreenCanvas {
+        if (typeof OffscreenCanvas !== 'undefined') return new OffscreenCanvas(W, H);
+
+        const canvas = document.createElement('canvas');
+        canvas.width = W;
+        canvas.height = H;
+        return canvas;
+    }
+
+    private getStaticBackgroundCacheKey(W: number, H: number, settings: AppState): string | null {
+        if (settings.bgParams.type === 'image') return null;
+        if (settings.bgParams.flash > 0 || settings.bgParams.shake || settings.vizSettings.glitch) return null;
+
+        return [
+            W,
+            H,
+            settings.bgParams.type,
+            settings.bgParams.color1,
+            settings.bgParams.color2,
+            settings.vizSettings.vignette
+        ].join('|');
+    }
+
+    private drawStaticBackground(
+        ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D,
+        W: number,
+        H: number,
+        settings: AppState
+    ) {
+        const CX = W / 2;
+        const CY = H / 2;
+
+        ctx.clearRect(0, 0, W, H);
+        if (settings.bgParams.type === 'solid') {
+            ctx.fillStyle = settings.bgParams.color1;
+            ctx.fillRect(0, 0, W, H);
+        } else if (settings.bgParams.type === 'gradient') {
+            const grad = ctx.createLinearGradient(0, 0, 0, H);
+            grad.addColorStop(0, settings.bgParams.color1);
+            grad.addColorStop(1, settings.bgParams.color2);
+            ctx.fillStyle = grad;
+            ctx.fillRect(0, 0, W, H);
+        } else {
+            const grad = ctx.createRadialGradient(CX, CY, 0, CX, CY, Math.max(W, H));
+            grad.addColorStop(0, '#1a002e');
+            grad.addColorStop(1, '#000000');
+            ctx.fillStyle = grad;
+            ctx.fillRect(0, 0, W, H);
+        }
+
+        if (settings.vizSettings.vignette > 0) {
+            const vGrad = ctx.createRadialGradient(CX, CY, H * 0.3, CX, CY, Math.max(W, H) * 0.8);
+            vGrad.addColorStop(0, 'rgba(0,0,0,0)');
+            vGrad.addColorStop(1, `rgba(0,0,0,${settings.vizSettings.vignette})`);
+            ctx.fillStyle = vGrad;
+            ctx.fillRect(0, 0, W, H);
+        }
     }
 }

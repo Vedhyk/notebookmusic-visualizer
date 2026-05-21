@@ -41,6 +41,18 @@ describe('estimateExportLoad', () => {
         expect(estimate.detail).toContain('60 fps');
     });
 
+    it('allows short 1080p60 exports without forcing the M1 safe preset', () => {
+        const estimate = estimateExportLoad({
+            durationSeconds: 13793 / 60,
+            format: { w: 1920, h: 1080 },
+            videoSettings: { fps: 60, resolutionScale: 1, bitrate: 12 }
+        });
+
+        expect(estimate.risk).toBe('caution');
+        expect(estimate.recommendPresetId).toBeUndefined();
+        expect(estimate.summary).toContain('13,793 frames');
+    });
+
     it('returns an idle estimate before audio duration is known', () => {
         const estimate = estimateExportLoad({
             durationSeconds: 0,

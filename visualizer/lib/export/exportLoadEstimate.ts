@@ -1,6 +1,6 @@
 import { VideoSettings } from '../../types';
 
-export type ExportLoadRisk = 'idle' | 'safe' | 'heavy' | 'extreme';
+export type ExportLoadRisk = 'idle' | 'safe' | 'caution' | 'heavy' | 'extreme';
 
 export interface ExportLoadEstimateInput {
     durationSeconds: number;
@@ -31,9 +31,10 @@ const formatInteger = (value: number) => Math.round(value).toLocaleString();
 const getRisk = (totalFrames: number, megapixelsPerFrame: number, fps: number): ExportLoadRisk => {
     const gigapixelsTotal = (totalFrames * megapixelsPerFrame) / 1000;
 
-    if (fps >= 60 && (megapixelsPerFrame >= 1.5 || totalFrames >= 120000)) return 'extreme';
     if (gigapixelsTotal >= 360 || megapixelsPerFrame >= 6) return 'extreme';
-    if (gigapixelsTotal > 115 || megapixelsPerFrame > 1.15 || fps > 30) return 'heavy';
+    if (fps >= 60 && totalFrames >= 120000) return 'extreme';
+    if (gigapixelsTotal > 115) return 'heavy';
+    if (megapixelsPerFrame > 1.15 || fps > 30) return 'caution';
 
     return 'safe';
 };
@@ -63,11 +64,13 @@ export function estimateExportLoad(input: ExportLoadEstimateInput): ExportLoadEs
     }
 
     const risk = getRisk(totalFrames, megapixelsPerFrame, fps);
-    const recommendPresetId = risk === 'safe' ? undefined : 'm1safe';
+    const recommendPresetId = risk === 'heavy' || risk === 'extreme' ? 'm1safe' : undefined;
     const summary = `${formatInteger(totalFrames)} frames at ${width}x${height} ${fps} fps`;
     const detail = risk === 'safe'
         ? `Estimated ${gigapixelsTotal.toFixed(1)} GPx render load. This is inside the long-export target for MacBook Air M1.`
-        : `Estimated ${gigapixelsTotal.toFixed(1)} GPx render load at ${fps} fps. Switch to 1h M1 Safe before long exports.`;
+        : risk === 'caution'
+            ? `Estimated ${gigapixelsTotal.toFixed(1)} GPx render load at ${fps} fps. Short exports can continue; use 1h M1 Safe for long videos.`
+            : `Estimated ${gigapixelsTotal.toFixed(1)} GPx render load at ${fps} fps. Switch to 1h M1 Safe before long exports.`;
 
     return {
         risk,

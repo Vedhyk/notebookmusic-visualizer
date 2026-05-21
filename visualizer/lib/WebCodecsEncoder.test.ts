@@ -7,6 +7,8 @@ const mockState = vi.hoisted(() => ({
     videoConfigs: [] as any[],
     audioConfigs: [] as any[],
     audioDataOptions: [] as any[],
+    videoEncoderInstances: [] as any[],
+    audioEncoderInstances: [] as any[],
     isConfigSupported: vi.fn(),
 }));
 
@@ -45,6 +47,8 @@ describe('WebCodecsEncoder', () => {
         mockState.videoConfigs.length = 0;
         mockState.audioConfigs.length = 0;
         mockState.audioDataOptions.length = 0;
+        mockState.videoEncoderInstances.length = 0;
+        mockState.audioEncoderInstances.length = 0;
         mockState.isConfigSupported.mockReset();
         mockState.isConfigSupported.mockImplementation(async (config: VideoEncoderConfig) => ({
             supported: true,
@@ -54,7 +58,9 @@ describe('WebCodecsEncoder', () => {
         class VideoEncoderMock {
             static isConfigSupported = mockState.isConfigSupported;
             encodeQueueSize = 0;
-            constructor(_options: VideoEncoderInit) { }
+            constructor(_options: VideoEncoderInit) {
+                mockState.videoEncoderInstances.push(this);
+            }
             configure = vi.fn(async (config: VideoEncoderConfig) => {
                 mockState.videoConfigs.push(config);
             });
@@ -64,7 +70,9 @@ describe('WebCodecsEncoder', () => {
 
         class AudioEncoderMock {
             encodeQueueSize = 0;
-            constructor(_options: AudioEncoderInit) { }
+            constructor(_options: AudioEncoderInit) {
+                mockState.audioEncoderInstances.push(this);
+            }
             configure = vi.fn(async (config: AudioEncoderConfig) => {
                 mockState.audioConfigs.push(config);
             });
@@ -172,5 +180,23 @@ describe('WebCodecsEncoder', () => {
             sampleRate: 44100,
             timestamp: 0,
         });
+    });
+
+    it('fails clearly when the video encoder queue is stalled', async () => {
+        vi.useFakeTimers();
+
+        try {
+            const encoder = new WebCodecsEncoder(1280, 720);
+            await encoder.start(DEFAULT_STATE.videoSettings);
+            mockState.videoEncoderInstances[0].encodeQueueSize = 11;
+
+            const promise = encoder.addVideoFrame({ close: vi.fn() } as unknown as VideoFrame);
+            const expectation = expect(promise).rejects.toThrow('Video encoder queue stalled');
+            await vi.advanceTimersByTimeAsync(30_000);
+
+            await expectation;
+        } finally {
+            vi.useRealTimers();
+        }
     });
 });

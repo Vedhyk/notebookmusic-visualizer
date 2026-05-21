@@ -1,11 +1,12 @@
 import React, { useState, useRef, MutableRefObject } from 'react';
 import { AppState, LyricLine } from '../types';
 import { Mp4WriteBridge, type Mp4ChunkMessage } from '../lib/export/Mp4WriteBridge';
+import { AdaptiveFrameScheduler } from '../lib/export/AdaptiveFrameScheduler';
+import type { RenderProgress } from '../lib/FrameRenderer';
 import { FFmpeg } from '@ffmpeg/ffmpeg';
 import { fetchFile, toBlobURL } from '@ffmpeg/util';
 
 const AUDIO_TRANSFER_CHUNK_SECONDS = 10;
-const EXPORT_FRAME_BATCH_SIZE = 8;
 
 const getOfflineExportCompatibilityError = (): string | null => {
     if (typeof Worker === 'undefined') return 'Web Workers are not available in this browser.';
@@ -71,7 +72,7 @@ export function useExportService({
     const [previewBlob, setPreviewBlob] = useState<Blob | null>(null);
 
     // Offline Render State
-    const [offlineRenderProgress, setOfflineRenderProgress] = useState<{ currentFrame: number, totalFrames: number, percentage: number, fps: number, estimatedSeconds: number, phase: 'audio' | 'capturing' | 'encoding' | 'finalizing' } | null>(null);
+    const [offlineRenderProgress, setOfflineRenderProgress] = useState<RenderProgress | null>(null);
     const [offlinePreviewFrame, setOfflinePreviewFrame] = useState<string | null>(null);
     const [offlineData, setOfflineData] = useState<Uint8Array | null>(null);
 
@@ -288,6 +289,8 @@ export function useExportService({
             } catch (e) {
                 // User cancelled the save dialog
                 console.log("User cancelled save", e);
+                bgBitmap?.close();
+                logoBitmap?.close();
                 if ((e as DOMException)?.name !== 'AbortError') {
                     alert('Offline rendering failed: Could not open the output MP4 file.');
                 }
@@ -305,6 +308,8 @@ export function useExportService({
 
             let framesRendered = 0;
             let frameRenderStartTime = 0;
+            let currentFrameBatchSize = 0;
+            let activeFrameBatches = 0;
             let finishRender: (() => void) | null = null;
             const finishPromise = new Promise<void>((resolve) => {
                 finishRender = resolve;
@@ -313,6 +318,8 @@ export function useExportService({
             // 4. Prepare OffscreenCanvas
             const offscreen = new OffscreenCanvas(width, height);
             const initTransfer: Transferable[] = [offscreen];
+            if (bgBitmap) initTransfer.push(bgBitmap);
+            if (logoBitmap) initTransfer.push(logoBitmap);
 
             // Keep the FileSystemWritableFileStream on the main thread. Browser file streams are not
             // cloneable to workers, so the worker streams plain MP4 chunks back here instead.
@@ -349,7 +356,9 @@ export function useExportService({
                             percentage: 5 + (framesRendered / totalFrames) * 95,
                             fps: renderFps,
                             estimatedSeconds: remaining,
-                            phase: 'capturing'
+                            phase: 'capturing',
+                            batchSize: currentFrameBatchSize,
+                            queuedBatches: activeFrameBatches
                         });
                     }
                 } else if (e.data.type === 'DONE') {
@@ -527,23 +536,42 @@ export function useExportService({
                 });
             });
 
-            for (let batchStart = 0, batchId = 0; batchStart < totalFrames; batchStart += EXPORT_FRAME_BATCH_SIZE, batchId++) {
-                if (offlineRenderCancelledRef.current) break;
+            const scheduler = new AdaptiveFrameScheduler({ totalFrames, fps, width, height });
+            currentFrameBatchSize = scheduler.batchSize;
+            const activeBatches = new Map<number, Promise<void>>();
 
-                const batchEnd = Math.min(totalFrames, batchStart + EXPORT_FRAME_BATCH_SIZE);
-                const frames = Array.from({ length: batchEnd - batchStart }, (_, index) => {
-                        const frameNum = batchStart + index;
-                        const timestamp = frameNum / fps;
+            const queueNextFrameBatch = () => {
+                if (offlineRenderCancelledRef.current || !scheduler.hasRemainingFrames) return false;
 
-                        return {
-                            frameNum,
-                            timestamp
-                        };
+                const batch = scheduler.nextBatch();
+                if (!batch) return false;
+
+                currentFrameBatchSize = batch.batchSize;
+                const batchStartedAt = performance.now();
+                activeFrameBatches += 1;
+
+                const promise = renderWorkerFrameBatch(batch.batchId, batch.frames)
+                    .then(() => {
+                        scheduler.recordBatch({
+                            frameCount: batch.frames.length,
+                            elapsedMs: performance.now() - batchStartedAt
+                        });
+                        currentFrameBatchSize = scheduler.batchSize;
+                    })
+                    .finally(() => {
+                        activeBatches.delete(batch.batchId);
+                        activeFrameBatches = Math.max(0, activeFrameBatches - 1);
                     });
 
-                if (offlineRenderCancelledRef.current) break;
+                activeBatches.set(batch.batchId, promise);
+                return true;
+            };
 
-                await renderWorkerFrameBatch(batchId, frames);
+            while (activeBatches.size < scheduler.maxInFlightBatches && queueNextFrameBatch()) { }
+
+            while (activeBatches.size > 0) {
+                await Promise.race(activeBatches.values());
+                while (activeBatches.size < scheduler.maxInFlightBatches && queueNextFrameBatch()) { }
             }
 
             // Signal finish
