@@ -9,6 +9,7 @@ interface PlaylistViewProps {
     onRemoveTrack: (index: number) => void;
     onReorderPlaylist: (fromIndex: number, toIndex: number) => void;
     onAttachLyrics: (index: number, file: File) => void;
+    onRenameTrack: (index: number, newName: string) => void;
     onGenerateLyrics?: (index: number, syncMode?: 'auto' | 'karaoke' | 1 | 2 | 3) => Promise<void>;
     isTransparent?: boolean;
     opacity?: number;
@@ -18,12 +19,16 @@ interface PlaylistViewProps {
 }
 
 export const PlaylistView: React.FC<PlaylistViewProps> = ({
-    tracks, currentIndex, onPlayTrack, onRemoveTrack, onReorderPlaylist, onAttachLyrics, onGenerateLyrics,
+    tracks, currentIndex, onPlayTrack, onRemoveTrack, onReorderPlaylist, onAttachLyrics, onRenameTrack, onGenerateLyrics,
     isTransparent, opacity = 0.6, blur = 4, fontSize = 14, fontFamily = "'Montserrat', sans-serif"
 }) => {
     const [draggedIndex, setDraggedIndex] = useState<number | null>(null);
     const fileInputRef = useRef<HTMLInputElement>(null);
     const [targetTrackIndex, setTargetTrackIndex] = useState<number>(-1);
+    
+    // Rename state
+    const [editingIndex, setEditingIndex] = useState<number | null>(null);
+    const [editName, setEditName] = useState("");
 
     // AI Sync state
     const [processingTracks, setProcessingTracks] = useState<Set<number>>(new Set());
@@ -177,6 +182,28 @@ export const PlaylistView: React.FC<PlaylistViewProps> = ({
         }, 10);
     };
 
+    const startRename = (e: React.MouseEvent, index: number) => {
+        e.preventDefault();
+        e.stopPropagation();
+        setEditingIndex(index);
+        setEditName(tracks[index].name.replace(/\.[^/.]+$/, ""));
+    };
+
+    const saveRename = (index: number) => {
+        if (editName.trim()) {
+            onRenameTrack(index, editName.trim());
+        }
+        setEditingIndex(null);
+    };
+
+    const handleRenameKeyDown = (e: React.KeyboardEvent, index: number) => {
+        if (e.key === 'Enter') {
+            saveRename(index);
+        } else if (e.key === 'Escape') {
+            setEditingIndex(null);
+        }
+    };
+
     // Calculate background color based on transparency mode or explicit opacity
     // Fallback logic: if transparent mode is on, we might want a lower default if opacity hasn't been touched, but here opacity IS driven by state which defaults to 0.6.
     // So we'll just use the opacity value directly for the alpha channel.
@@ -292,12 +319,27 @@ export const PlaylistView: React.FC<PlaylistViewProps> = ({
 
                                 {/* Track Info - Single Line */}
                                 <div className="flex-1 min-w-0 flex items-center gap-2 overflow-hidden">
-                                    <span
-                                        className={`font-medium truncate ${isActive ? 'text-white' : 'text-white/90 group-hover:text-white'} drop-shadow-md`}
-                                        style={{ fontSize: `${fontSize}px`, fontFamily: fontFamily }}
-                                    >
-                                        {track.name.replace(/\.[^/.]+$/, "")}
-                                    </span>
+                                    {editingIndex === i ? (
+                                        <input
+                                            type="text"
+                                            autoFocus
+                                            value={editName}
+                                            onChange={(e) => setEditName(e.target.value)}
+                                            onKeyDown={(e) => handleRenameKeyDown(e, i)}
+                                            onBlur={() => saveRename(i)}
+                                            onClick={(e) => e.stopPropagation()}
+                                            className="bg-black/50 text-white px-2 py-0.5 rounded outline-none border border-fuchsia-500/50 w-full"
+                                            style={{ fontSize: `${fontSize}px`, fontFamily: fontFamily }}
+                                        />
+                                    ) : (
+                                        <span
+                                            className={`font-medium truncate ${isActive ? 'text-white' : 'text-white/90 group-hover:text-white'} drop-shadow-md`}
+                                            style={{ fontSize: `${fontSize}px`, fontFamily: fontFamily }}
+                                            onDoubleClick={(e) => startRename(e, i)}
+                                        >
+                                            {track.name.replace(/\.[^/.]+$/, "")}
+                                        </span>
+                                    )}
                                 </div>
 
                                 {/* Duration */}
@@ -366,6 +408,13 @@ export const PlaylistView: React.FC<PlaylistViewProps> = ({
                                             )}
                                         </button>
                                     )}
+                                    <button
+                                        onClick={(e) => startRename(e, i)}
+                                        className="p-1.5 text-neutral-400 hover:text-white hover:bg-white/10 rounded"
+                                        title="Rename Track"
+                                    >
+                                        <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3"><path d="M12 20h9"></path><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"></path></svg>
+                                    </button>
                                     <button
                                         onClick={(e) => remove(e, i)}
                                         className="p-1.5 text-neutral-400 hover:text-red-400 hover:bg-white/10 rounded"

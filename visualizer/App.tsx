@@ -174,6 +174,14 @@ export default function App() {
         }
     }, [settings.playlist, attachLrcToTrack, loadLrcFile, showNotification]);
 
+    const handleRenameTrack = useCallback((index: number, newName: string) => {
+        updateSetting('playlist', (prev: Track[]) => {
+            const newPlaylist = [...prev];
+            newPlaylist[index] = { ...newPlaylist[index], name: newName };
+            return newPlaylist;
+        });
+    }, [updateSetting]);
+
     // Auto Advance logic — guarded against double-fire
     React.useEffect(() => {
         if (hasEnded && settings.playlist.length > 0 && !isAdvancingRef.current) {
@@ -444,6 +452,7 @@ export default function App() {
                                     onReorderPlaylist={reorderPlaylist}
                                     onAttachLyrics={(index, file) => attachLrcToTrack(index, file, loadLrcFile)}
                                     onGenerateLyrics={handleGenerateLyrics}
+                                    onRenameTrack={handleRenameTrack}
                                     opacity={settings.playlistParams.opacity}
                                     blur={settings.playlistParams.style === 'sad-style' ? 0 : 4}
                                     fontSize={settings.playlistParams.fontSize}
