@@ -1,6 +1,6 @@
 import { useState, useRef, useEffect, useCallback } from 'react';
 
-export const useAudioPlayer = () => {
+export const useAudioPlayer = (showNotification?: (msg: string, type?: any) => void) => {
     const audioCtxRef = useRef<AudioContext | null>(null);
     const analyserRef = useRef<AnalyserNode | null>(null);
     const gainNodeRef = useRef<GainNode | null>(null);
@@ -102,7 +102,7 @@ export const useAudioPlayer = () => {
             } else if (err.message) {
                 msg = `Error: ${err.message}`;
             }
-            alert(msg);
+            if (showNotification) showNotification(msg, 'error'); else alert(msg);
             setUsingMic(false);
             setIsPlaying(false);
         }

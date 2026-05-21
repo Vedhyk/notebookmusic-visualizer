@@ -14,6 +14,8 @@ let currentLyrics: LyricLine[] = [];
 let videoDuration: number = 0;
 let totalFrames: number = 0;
 let renderQueue: Promise<void> = Promise.resolve();
+let lastVideoTime: number = 0;
+let lastAudioTime: number = 0;
 
 let bgImageBitmap: ImageBitmap | null = null;
 let logoImageBitmap: ImageBitmap | null = null;
@@ -45,6 +47,8 @@ const resetWorkerState = () => {
     videoDuration = 0;
     totalFrames = 0;
     renderQueue = Promise.resolve();
+    lastVideoTime = 0;
+    lastAudioTime = 0;
 };
 
 const resetMp4WriteState = () => {
@@ -91,6 +95,7 @@ const renderAndEncodeFrame = async (
     frequencyData?: Uint8Array
 ) => {
     if (!renderer || !ctx || !encoder || !currentSettings || !offscreenCanvas) return;
+    lastVideoTime = Math.max(lastVideoTime, timestamp);
     const analyzedFrequencyData = frequencyData || analyzer?.getFrequencyDataForFrame(frameNum, timestamp) || null;
 
     renderer.render(
@@ -197,6 +202,8 @@ self.onmessage = async (e: MessageEvent) => {
             // Main thread sends the raw PCM audio data separately so we can multiplex it into the MP4
             if (!encoder) return;
             const { audioData, sampleRate, startTime } = payload;
+            const chunkDuration = audioData[0] ? (audioData[0].length / sampleRate) : 0;
+            lastAudioTime = Math.max(lastAudioTime, (startTime || 0) + chunkDuration);
             // audioData is Float32Array[]
             analyzer?.addChunk(audioData, sampleRate, startTime || 0);
             await encoder.encodeRawAudio(audioData, sampleRate, startTime || 0);
@@ -209,6 +216,8 @@ self.onmessage = async (e: MessageEvent) => {
         else if (type === 'ENCODE_AUDIO_CHUNK') {
             if (!encoder) return;
             const { audioData, sampleRate, startTime, chunkIndex, totalChunks } = payload;
+            const chunkDuration = audioData[0] ? (audioData[0].length / sampleRate) : 0;
+            lastAudioTime = Math.max(lastAudioTime, (startTime || 0) + chunkDuration);
             analyzer?.addChunk(audioData, sampleRate, startTime || 0);
             await encoder.encodeRawAudio(audioData, sampleRate, startTime || 0);
             if (chunkIndex > 0) {
@@ -225,6 +234,14 @@ self.onmessage = async (e: MessageEvent) => {
 
         else if (type === 'FINISH') {
             if (!encoder) return;
+            if (lastAudioTime > 0 && lastVideoTime > 0) {
+                const fps = currentSettings?.videoSettings?.fps || 30;
+                const frameDuration = 1 / fps;
+                const syncDiff = Math.abs(lastVideoTime - lastAudioTime);
+                if (syncDiff > frameDuration * 1.5) {
+                    throw new Error(`Audio-video sync validation failed: last video frame at ${lastVideoTime.toFixed(3)}s and last audio at ${lastAudioTime.toFixed(3)}s differ by ${syncDiff.toFixed(3)}s (threshold: ${(frameDuration * 1.5).toFixed(3)}s)`);
+                }
+            }
             const buffer = await encoder.finish();
             await drainMp4Writes(true);
             (self as any).postMessage({ type: 'DONE', buffer }, buffer ? [buffer] : []);

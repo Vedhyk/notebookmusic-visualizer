@@ -1,17 +1,50 @@
-import { GoogleGenAI } from "@google/genai";
 import { LrcGenerationResult } from "../../types";
 
-const apiKey = import.meta.env.VITE_GEMINI_API_KEY;
+/**
+ * Helper to call the Gemini API directly (in development with local key)
+ * or via the Cloudflare Pages Function proxy (in production).
+ */
+async function callGemini(path: string, payload: any): Promise<any> {
+    const apiKey = import.meta.env.VITE_GEMINI_API_KEY;
 
-// Only init if key exists to avoid crash, though we expect it.
-const ai = apiKey ? new GoogleGenAI({ apiKey }) : null;
+    if (apiKey && apiKey !== "PLACEHOLDER_API_KEY") {
+        // Direct call in local development
+        const url = `https://generativelanguage.googleapis.com/v1beta/${path}?key=${apiKey}`;
+        const response = await fetch(url, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+            },
+            body: JSON.stringify(payload),
+        });
+        if (!response.ok) {
+            const errBody = await response.json().catch(() => ({}));
+            throw new Error(errBody.error?.message || `HTTP error ${response.status}`);
+        }
+        return await response.json();
+    } else {
+        // Proxy call in production
+        const response = await fetch('/api/gemini', {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+            },
+            body: JSON.stringify({ path, payload }),
+        });
+        if (!response.ok) {
+            const errBody = await response.json().catch(() => ({}));
+            throw new Error(errBody.error?.message || errBody.error || `HTTP error ${response.status}`);
+        }
+        return await response.json();
+    }
+}
 
 /**
  * Retries a function with exponential backoff if it hits a rate limit (429).
  */
 async function retryWithBackoff<T>(
     fn: () => Promise<T>,
-    retries: number = 5, // Increased retries for stability
+    retries: number = 5,
     initialDelay: number = 2000,
     factor: number = 2
 ): Promise<T> {
@@ -21,8 +54,6 @@ async function retryWithBackoff<T>(
         try {
             return await fn();
         } catch (error: any) {
-            // Check for 429 (Resource Exhausted) or 503 (Service Unavailable)
-            // The error object struct from GoogleGenAI might vary, so we check various properties
             const isRateLimit =
                 error?.status === 429 ||
                 error?.code === 429 ||
@@ -33,7 +64,7 @@ async function retryWithBackoff<T>(
             if (isRateLimit && i < retries - 1) {
                 console.warn(`Gemini API Rate Limit hit. Retrying in ${delay}ms... (Attempt ${i + 1}/${retries})`);
                 await new Promise(res => setTimeout(res, delay));
-                delay *= factor; // Exponential backoff
+                delay *= factor;
             } else {
                 throw error;
             }
@@ -47,8 +78,6 @@ export const generateLrcFromAudio = async (
     mimeType: string,
     isWordByWord: boolean = false
 ): Promise<LrcGenerationResult> => {
-    if (!ai) throw new Error("Missing VITE_GEMINI_API_KEY");
-
     const prompt = `
       Listen to this audio track carefully. 
       Your task is to transcribe the lyrics and format them strictly as an LRC file.
@@ -71,35 +100,34 @@ export const generateLrcFromAudio = async (
 
     try {
         const response = await retryWithBackoff(async () => {
-            return await ai.models.generateContent({
-                model: 'gemini-2.5-flash',
-                contents: {
-                    parts: [
-                        {
-                            inlineData: {
-                                mimeType: mimeType,
-                                data: base64Audio,
+            return await callGemini('models/gemini-2.5-flash:generateContent', {
+                contents: [
+                    {
+                        parts: [
+                            {
+                                inlineData: {
+                                    mimeType: mimeType,
+                                    data: base64Audio,
+                                },
                             },
-                        },
-                        {
-                            text: prompt,
-                        },
-                    ],
-                },
-                config: {
-                    temperature: 0.2, // Lower temperature for more deterministic timestamps
+                            {
+                                text: prompt,
+                            },
+                        ],
+                    }
+                ],
+                generationConfig: {
+                    temperature: 0.2,
                 },
             });
         });
 
-        const text = response.text;
+        const text = response.candidates?.[0]?.content?.parts?.[0]?.text;
 
         if (!text) {
             throw new Error("No content generated from Gemini.");
         }
 
-        // Basic parsing to try and extract metadata if Gemini added it, 
-        // though we mostly just return the raw text.
         const titleMatch = text.match(/\[ti:(.*?)\]/);
         const artistMatch = text.match(/\[ar:(.*?)\]/);
 
@@ -116,8 +144,6 @@ export const generateLrcFromAudio = async (
 };
 
 export const translateLrc = async (lrcContent: string, targetLanguage: string): Promise<string> => {
-    if (!ai) throw new Error("Missing VITE_GEMINI_API_KEY");
-
     const prompt = `
       You are a specialized subtitle translator.
       Translate the following LRC content into ${targetLanguage}.
@@ -136,13 +162,20 @@ export const translateLrc = async (lrcContent: string, targetLanguage: string): 
 
     try {
         const response = await retryWithBackoff(async () => {
-            return await ai.models.generateContent({
-                model: 'gemini-2.5-flash',
-                contents: prompt,
+            return await callGemini('models/gemini-2.5-flash:generateContent', {
+                contents: [
+                    {
+                        parts: [
+                            {
+                                text: prompt,
+                            }
+                        ]
+                    }
+                ],
             });
         });
 
-        const text = response.text;
+        const text = response.candidates?.[0]?.content?.parts?.[0]?.text;
 
         if (!text) {
             throw new Error("Failed to translate content.");
@@ -154,4 +187,5 @@ export const translateLrc = async (lrcContent: string, targetLanguage: string): 
         throw error;
     }
 };
+
 

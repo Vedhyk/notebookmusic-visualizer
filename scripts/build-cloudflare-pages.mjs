@@ -30,3 +30,15 @@ run('npm', ['run', 'build'], appDir);
 await rm(rootDist, { recursive: true, force: true });
 await mkdir(rootDist, { recursive: true });
 await cp(appDist, rootDist, { recursive: true });
+
+// Copy functions folder for Cloudflare Pages compilation
+const appFunctions = path.join(appDir, 'functions');
+const rootFunctions = path.join(root, 'functions');
+const distFunctions = path.join(rootDist, 'functions');
+
+if (existsSync(appFunctions)) {
+  await rm(rootFunctions, { recursive: true, force: true });
+  await cp(appFunctions, rootFunctions, { recursive: true });
+  await cp(appFunctions, distFunctions, { recursive: true });
+  console.log('Successfully copied Cloudflare Pages functions.');
+}

@@ -1,0 +1,75 @@
+import React from 'react';
+import { AppState } from '../../types';
+import { ControlGroup, SliderRow, Select, Toggle } from '../ui/UIComponents';
+import { Layers, Waves } from 'lucide-react';
+
+interface EffectsTabProps {
+    settings: AppState;
+    updateSetting: (path: string, value: any) => void;
+}
+
+export function EffectsTab({
+    settings,
+    updateSetting
+}: EffectsTabProps) {
+    return (
+        <>
+            {/* --- EFFECTS --- */}
+            <ControlGroup title="Layers & Effects" icon={<Layers className="w-4 h-4" />}>
+                <div className="space-y-4">
+                    <div className="bg-white/5 p-3 rounded-xl border border-white/5 space-y-3">
+                        <Toggle label="Neon Orbit" checked={settings.layers.orbit.active} onChange={v => updateSetting('layers.orbit.active', v)} />
+                        {settings.layers.orbit.active && (
+                            <div className="space-y-3 pl-3 border-l border-fuchsia-500/30 ml-1 animate-in fade-in slide-in-from-top-2 duration-300">
+                                <Select
+                                    label="Style"
+                                    value={settings.layers.orbit.style || 'ring'}
+                                    options={[{ value: 'ring', label: 'Circular Ring' }, { value: 'spiral', label: 'Infinity Spiral' }]}
+                                    onChange={v => updateSetting('layers.orbit.style', v)}
+                                />
+                                <SliderRow label="Density" value={settings.layers.orbit.count} min={10} max={150} step={5} onChange={v => updateSetting('layers.orbit.count', v)} />
+                                <SliderRow label="Rotate Speed" value={settings.layers.orbit.speed} min={-0.05} max={0.05} step={0.001} onChange={v => updateSetting('layers.orbit.speed', v)} />
+                                <SliderRow label="Beat React" value={settings.layers.orbit.beatSync ?? 0.2} min={0} max={2} step={0.05} onChange={v => updateSetting('layers.orbit.beatSync', v)} />
+                            </div>
+                        )}
+                    </div>
+
+                    <div className="bg-white/5 p-3 rounded-xl border border-white/5 space-y-3">
+                        <Toggle label="Spectrum Bars" checked={settings.layers.bars.active} onChange={v => updateSetting('layers.bars.active', v)} />
+                        {settings.layers.bars.active && (
+                            <div className="space-y-3 pl-3 border-l border-cyan-500/30 ml-1 animate-in fade-in slide-in-from-top-2 duration-300">
+                                <Select
+                                    label="Layout"
+                                    value={settings.layers.bars.type}
+                                    options={[{ value: 'mirror', label: 'Mirror' }, { value: 'linear', label: 'Linear' }, { value: 'circle', label: 'Circle' }]}
+                                    onChange={v => updateSetting('layers.bars.type', v)}
+                                />
+                                <SliderRow label="Peak Sync" value={settings.layers.bars.beatSync || 1} min={0} max={5} step={0.1} onChange={v => updateSetting('layers.bars.beatSync', v)} />
+                            </div>
+                        )}
+                    </div>
+
+                    <div className="bg-white/5 p-3 rounded-xl border border-white/5 space-y-3">
+                        <Toggle label="Particles" checked={settings.layers.snow.active} onChange={v => updateSetting('layers.snow.active', v)} />
+                        {settings.layers.snow.active && (
+                            <div className="space-y-3 pl-3 border-l border-amber-500/30 ml-1 animate-in fade-in slide-in-from-top-2 duration-300">
+                                <SliderRow label="Count" value={settings.layers.snow.count!} min={10} max={1000} step={10} onChange={v => updateSetting('layers.snow.count', v)} />
+                                <SliderRow label="Size" value={settings.layers.snow.size!} min={0.5} max={10} step={0.5} onChange={v => updateSetting('layers.snow.size', v)} />
+                                <SliderRow label="Drift Speed" value={settings.layers.snow.speed!} min={0} max={5} step={0.1} onChange={v => updateSetting('layers.snow.speed', v)} />
+                            </div>
+                        )}
+                    </div>
+                </div>
+            </ControlGroup>
+
+            {/* --- AUDIO --- */}
+            <ControlGroup title="Audio Reactivity" icon={<Waves className="w-4 h-4" />}>
+                <div className="space-y-4">
+                    <SliderRow label="Bass Impact" value={settings.vizSettings.bassBoost} min={0} max={20} step={1} onChange={v => updateSetting('vizSettings.bassBoost', v)} />
+                    <SliderRow label="Sync Intensity" value={settings.vizSettings.intensity} min={0.5} max={3} step={0.1} onChange={v => updateSetting('vizSettings.intensity', v)} />
+                    <SliderRow label="Smoothing" value={settings.vizSettings.smoothing} min={0.1} max={0.99} step={0.01} onChange={v => updateSetting('vizSettings.smoothing', v)} />
+                </div>
+            </ControlGroup>
+        </>
+    );
+}

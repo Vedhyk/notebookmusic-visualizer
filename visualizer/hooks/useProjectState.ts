@@ -1,10 +1,12 @@
 import { useState, useCallback, useEffect } from 'react';
 import { AppState, Preset, LyricLine, Track } from '../types';
 import { DEFAULT_STATE, GENRE_PRESETS } from '../constants';
+import { storeFile, getFile, deleteFile } from '../lib/utils/db';
 
 const PRESETS_KEY = 'notebook_music_presets_v2';
+const SETTINGS_KEY = 'notebook_music_settings_v3';
 
-export function useProjectState() {
+export function useProjectState(showNotification?: (message: string, type?: 'info' | 'success' | 'error') => void) {
     const [settings, setSettings] = useState<AppState>(DEFAULT_STATE);
     const [customPresets, setCustomPresets] = useState<Preset[]>([]);
     const [newPresetName, setNewPresetName] = useState('');
@@ -16,14 +18,110 @@ export function useProjectState() {
     const [logoImage, setLogoImage] = useState<HTMLImageElement | null>(null);
     const [lyrics, setLyrics] = useState<LyricLine[]>([]);
 
+    // File Persistence and Initialization states
+    const [bgFile, setBgFile] = useState<File | null>(null);
+    const [logoFile, setLogoFile] = useState<File | null>(null);
+    const [isInitialized, setIsInitialized] = useState(false);
+
+    // Initialization routine: loads presets, settings, and restores files from IndexedDB
     useEffect(() => {
-        try {
-            const saved = (window as any).localStorage.getItem(PRESETS_KEY);
-            if (saved) setCustomPresets(JSON.parse(saved));
-        } catch (e) {
-            console.error("Failed to load presets", e);
+        async function init() {
+            try {
+                const savedPresets = window.localStorage.getItem(PRESETS_KEY);
+                if (savedPresets) {
+                    setCustomPresets(JSON.parse(savedPresets));
+                }
+
+                const savedSettingsStr = window.localStorage.getItem(SETTINGS_KEY);
+                if (savedSettingsStr) {
+                    const savedSettings = JSON.parse(savedSettingsStr) as AppState;
+                    
+                    const restoredPlaylist: Track[] = [];
+                    for (const trackMeta of savedSettings.playlist) {
+                        const audioBlob = await getFile(`track_audio_${trackMeta.id}`);
+                        if (audioBlob) {
+                            const audioFile = new File([audioBlob], trackMeta.name + '.mp3', { type: audioBlob.type || 'audio/mpeg' });
+                            const track: Track = {
+                                id: trackMeta.id,
+                                file: audioFile,
+                                name: trackMeta.name,
+                                duration: trackMeta.duration
+                            };
+                            
+                            if ((trackMeta as any).hasLyricFile) {
+                                const lyricBlob = await getFile(`track_lyric_${trackMeta.id}`);
+                                if (lyricBlob) {
+                                    track.lyricFile = new File([lyricBlob], trackMeta.name + '.lrc', { type: lyricBlob.type || 'text/plain' });
+                                }
+                            }
+                            restoredPlaylist.push(track);
+                        }
+                    }
+
+                    const bgBlob = await getFile('custom_bg');
+                    if (bgBlob) {
+                        const file = new File([bgBlob], 'custom_bg', { type: bgBlob.type });
+                        setBgFile(file);
+                    }
+                    const logoBlob = await getFile('custom_logo');
+                    if (logoBlob) {
+                        const file = new File([logoBlob], 'custom_logo', { type: logoBlob.type });
+                        setLogoFile(file);
+                    }
+
+                    setSettings({
+                        ...savedSettings,
+                        playlist: restoredPlaylist
+                    });
+                }
+            } catch (e) {
+                console.error("Failed to restore app state", e);
+            } finally {
+                setIsInitialized(true);
+            }
         }
+        init();
     }, []);
+
+    // Auto-save settings metadata changes to localStorage (omitting non-serializable File objects)
+    useEffect(() => {
+        if (!isInitialized) return;
+        try {
+            const serialized = {
+                ...settings,
+                playlist: settings.playlist.map(t => ({
+                    id: t.id,
+                    name: t.name,
+                    duration: t.duration,
+                    hasLyricFile: !!t.lyricFile
+                }))
+            };
+            window.localStorage.setItem(SETTINGS_KEY, JSON.stringify(serialized));
+        } catch (e) {
+            console.error("Failed to save settings to localStorage", e);
+        }
+    }, [settings, isInitialized]);
+
+    const saveBgFile = useCallback(async (file: File | null) => {
+        setBgFile(file);
+        if (file) {
+            await storeFile('custom_bg', file);
+        } else {
+            await deleteFile('custom_bg');
+            setBgImage(null);
+        }
+    }, [setBgImage]);
+
+    const saveLogoFile = useCallback(async (file: File | null) => {
+        setLogoFile(file);
+        if (file) {
+            await storeFile('custom_logo', file);
+        } else {
+            await deleteFile('custom_logo');
+            setLogoImage(null);
+        }
+    }, [setLogoImage]);
+
 
     const updateSetting = useCallback((path: string, value: any) => {
         setSettings(prev => {
@@ -79,19 +177,29 @@ export function useProjectState() {
         }
     }, [customPresets, setCustomPresets]);
 
-    const handlePlaylistLoad = useCallback((files: File[]) => {
+    const handlePlaylistLoad = useCallback(async (files: File[]) => {
         const audioFiles = files.filter(f => f.type.startsWith('audio/'));
         if (audioFiles.length === 0) {
-            alert("No valid audio files found.");
+            if (showNotification) showNotification("No valid audio files found.", 'error');
+            else alert("No valid audio files found.");
             return;
         }
 
-        const newTracks: Track[] = audioFiles.map(f => ({
-            id: Math.random().toString(36).substr(2, 9),
-            file: f,
-            name: f.name.replace(/\.[^/.]+$/, ""),
-            duration: 0
-        }));
+        const newTracks: Track[] = [];
+        for (const f of audioFiles) {
+            const trackId = typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : Math.random().toString(36).substr(2, 9);
+            try {
+                await storeFile(`track_audio_${trackId}`, f);
+                newTracks.push({
+                    id: trackId,
+                    file: f,
+                    name: f.name.replace(/\.[^/.]+$/, ""),
+                    duration: 0
+                });
+            } catch (e) {
+                console.error("Failed to store track in database", e);
+            }
+        }
 
         setSettings(prev => ({
             ...prev,
@@ -99,34 +207,51 @@ export function useProjectState() {
             currentTrackIndex: prev.playlist.length === 0 ? 0 : prev.currentTrackIndex,
             inputType: 'file'
         }));
-    }, [setSettings]);
+    }, [setSettings, showNotification]);
 
-    const attachLrcToTrack = useCallback((index: number, file: File, handleLrcLoadFn: (file: File) => void) => {
+    const attachLrcToTrack = useCallback(async (index: number, file: File, handleLrcLoadFn: (file: File) => void) => {
+        const ext = file.name.split('.').pop()?.toLowerCase();
+        if (ext !== 'lrc' && ext !== 'txt') {
+            if (showNotification) showNotification("Please select a .lrc or .txt file", 'error');
+            else alert("Please select a .lrc or .txt file");
+            return;
+        }
+
+        let trackId: string | null = null;
+        setSettings(prev => {
+            const track = prev.playlist[index];
+            if (track) trackId = track.id;
+            return prev;
+        });
+
+        if (!trackId) return;
+
+        try {
+            await storeFile(`track_lyric_${trackId}`, file);
+        } catch (e) {
+            console.error("Failed to store lyric file in database", e);
+        }
+
         setSettings(prev => {
             if (index < 0 || index >= prev.playlist.length) return prev;
-
             const newPlaylist = [...prev.playlist];
-            const ext = file.name.split('.').pop()?.toLowerCase();
-            if (ext !== 'lrc' && ext !== 'txt') {
-                alert("Please select a .lrc or .txt file");
-                return prev;
-            }
-
             newPlaylist[index] = {
                 ...newPlaylist[index],
                 lyricFile: file
             };
-
             if (index === prev.currentTrackIndex) {
                 handleLrcLoadFn(file);
             }
-
             return { ...prev, playlist: newPlaylist };
         });
     }, []);
 
-    const removeTrack = useCallback((index: number) => {
+    const removeTrack = useCallback(async (index: number) => {
+        let trackIdToRemove: string | null = null;
         setSettings(prev => {
+            const track = prev.playlist[index];
+            if (track) trackIdToRemove = track.id;
+
             const newPlaylist = prev.playlist.filter((_, i) => i !== index);
             let nextIndex = prev.currentTrackIndex;
             if (index === prev.currentTrackIndex) {
@@ -140,6 +265,15 @@ export function useProjectState() {
                 currentTrackIndex: nextIndex
             };
         });
+
+        if (trackIdToRemove) {
+            try {
+                await deleteFile(`track_audio_${trackIdToRemove}`);
+                await deleteFile(`track_lyric_${trackIdToRemove}`);
+            } catch (e) {
+                console.error("Failed to delete track files from database", e);
+            }
+        }
     }, []);
 
     const reorderPlaylist = useCallback((fromIndex: number, toIndex: number) => {
@@ -174,6 +308,8 @@ export function useProjectState() {
         bgMediaType, setBgMediaType,
         logoImage, setLogoImage,
         lyrics, setLyrics,
+        bgFile, saveBgFile,
+        logoFile, saveLogoFile,
         applyPreset, savePreset, loadCustomPreset, deletePreset,
         handlePlaylistLoad, attachLrcToTrack, removeTrack, reorderPlaylist
     };

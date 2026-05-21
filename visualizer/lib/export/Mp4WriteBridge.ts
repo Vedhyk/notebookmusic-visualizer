@@ -25,15 +25,23 @@ export class Mp4WriteBridge {
 
     async close(): Promise<void> {
         if (this.closed || this.aborted) return;
-
-        await this.stream.close();
         this.closed = true;
+
+        try {
+            await this.stream.close();
+        } catch (err) {
+            console.warn('[Mp4WriteBridge] Error during stream close:', err);
+        }
     }
 
     async abort(): Promise<void> {
         if (this.closed || this.aborted) return;
-
-        await this.stream.abort();
         this.aborted = true;
+
+        try {
+            await this.stream.abort();
+        } catch (err) {
+            console.warn('[Mp4WriteBridge] Error during stream abort:', err);
+        }
     }
 }

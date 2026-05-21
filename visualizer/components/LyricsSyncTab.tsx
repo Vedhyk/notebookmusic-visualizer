@@ -6,12 +6,14 @@ import { LrcGenerationResult, BatchItem, BatchItemStatus } from '../types';
 import { downloadLrcFile } from '../lib/utils/lyricsync';
 import { parseLrc } from '../lib/utils/lrcParser';
 import JSZip from 'jszip';
+import { useNotification } from './NotificationProvider';
 
 interface LyricsSyncTabProps {
     onApplyLyrics?: (lyrics: any[]) => void;
 }
 
 export const LyricsSyncTab: React.FC<LyricsSyncTabProps> = ({ onApplyLyrics }) => {
+    const { showNotification } = useNotification();
     // Batch State
     const [queue, setQueue] = useState<BatchItem[]>([]);
     const [isProcessing, setIsProcessing] = useState(false);
@@ -69,7 +71,7 @@ export const LyricsSyncTab: React.FC<LyricsSyncTabProps> = ({ onApplyLyrics }) =
             URL.revokeObjectURL(url);
         } catch (error) {
             console.error("Failed to zip files:", error);
-            alert("Failed to create zip file.");
+            showNotification("Failed to create zip file.", "error");
         }
     };
 

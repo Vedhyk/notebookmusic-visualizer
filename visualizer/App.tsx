@@ -1,9 +1,10 @@
-import React, { useState, useCallback, useMemo, useRef } from 'react';
+import React, { useState, useCallback, useMemo, useRef, useEffect } from 'react';
 import { useProjectState } from './hooks/useProjectState';
 import { useAudioPlayer } from './hooks/useAudioPlayer';
 import { useExportService } from './hooks/useExportService';
 import { EXPORT_PRESETS, FORMATS } from './constants';
 import { estimateExportLoad } from './lib/export/exportLoadEstimate';
+import { parseLrc } from './lib/utils/lrcParser';
 import { createExportHealthReport } from './lib/export/exportHealthReport';
 
 // Sub-components
@@ -16,12 +17,15 @@ import { PlaylistView } from './components/PlaylistView';
 import { RenderModal } from './components/RenderModal';
 import { RenderProgressModal } from './components/RenderProgressModal';
 import { LyricsSyncTab } from './components/LyricsSyncTab';
+import { useNotification } from './components/NotificationProvider';
 
 export default function App() {
+    const { showNotification } = useNotification();
     const [dragActive, setDragActive] = useState(false);
     const [currentView, setCurrentView] = useState<'home' | 'ai-sync'>('home');
     const [activeTab, setActiveTab] = useState<'bg' | 'logo' | 'lyrics' | 'playlist'>('bg');
     const [showAdvancedExport, setShowAdvancedExport] = useState(false);
+    const isAdvancingRef = useRef(false);
 
     // 1. Audio Player Hook
     const {
@@ -43,7 +47,7 @@ export default function App() {
         resume,
         play,
         hasEnded
-    } = useAudioPlayer();
+    } = useAudioPlayer(showNotification);
 
     // 2. Project State Hook
     const {
@@ -55,9 +59,11 @@ export default function App() {
         bgMediaType, setBgMediaType,
         logoImage, setLogoImage,
         lyrics, setLyrics,
+        bgFile, saveBgFile,
+        logoFile, saveLogoFile,
         applyPreset, savePreset, loadCustomPreset, deletePreset,
         handlePlaylistLoad, attachLrcToTrack, removeTrack, reorderPlaylist
-    } = useProjectState();
+    } = useProjectState(showNotification);
 
     // Keep refs bridging audio to export component
     const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -98,65 +104,52 @@ export default function App() {
         suspend,
         resume,
         loadAudioFile,
-        handleLrcLoad: (file) => attachLrcToTrack(settings.currentTrackIndex, file, (f) => { // Temp hook logic for lrc mapping
-            const reader = new FileReader();
-            reader.onload = (e) => {
-                let text = e.target?.result as string;
-                text = text.replace(/^\uFEFF/, '');
-                const lines = text.split(/\r?\n/);
-                const parsed: any[] = [];
-                lines.forEach(line => {
-                    const trimmed = line.trim();
-                    if (!trimmed) return;
-                    const lineTimeRegex = /\[\s*(\d+)\s*:\s*(\d+)(?:\s*[\.:,]\s*(\d+))?\s*\]/;
-                    const lineMatch = lineTimeRegex.exec(trimmed);
-                    if (lineMatch) {
-                        const min = parseInt(lineMatch[1]);
-                        const sec = parseInt(lineMatch[2]);
-                        const ms = parseFloat('0.' + (lineMatch[3] || '0'));
-                        const startTime = min * 60 + sec + ms;
-                        let cleanLine = trimmed.slice(lineMatch.index + lineMatch[0].length);
-                        parsed.push({ time: startTime, text: cleanLine.trim() });
-                    }
-                });
-                setLyrics(parsed);
-            };
-            reader.readAsText(f);
-        }),
+        handleLrcLoad: (file) => attachLrcToTrack(settings.currentTrackIndex, file, loadLrcFile),
         setLyrics,
         currentTimeRef,
         durationRef,
         bgImage,
         logoImage,
-        lyrics
+        lyrics,
+        showNotification
     });
 
-    // Auto Advance logic
-    React.useEffect(() => {
-        if (hasEnded && settings.playlist.length > 0 && settings.inputType === 'file') {
-            const nextIdx = (settings.currentTrackIndex + 1) % settings.playlist.length;
-            playTrack(nextIdx);
-        }
-    }, [hasEnded, settings.playlist, settings.inputType, settings.currentTrackIndex]);
+    // Shared LRC file loader — single source of truth (uses parseLrc which handles karaoke word-level timestamps)
+    const loadLrcFile = useCallback((file: File) => {
+        const reader = new FileReader();
+        reader.onload = (e) => {
+            const text = e.target?.result as string;
+            setLyrics(parseLrc(text));
+        };
+        reader.readAsText(file);
+    }, [setLyrics]);
 
-    const playTrack = async (index: number) => {
+    const playTrack = useCallback(async (index: number) => {
         if (index < 0 || index >= settings.playlist.length) return;
         const track = settings.playlist[index];
         updateSetting('currentTrackIndex', index);
         try {
             const buffer = await loadAudioFile(track.file);
             if (track.lyricFile) {
-                // Read lyrics implementation 
-                // Using the inline loader built in the Export hook for now to avoid duplications
+                loadLrcFile(track.lyricFile);
             } else {
                 setLyrics([]);
             }
             play(buffer);
         } catch (error) {
             console.error(error);
-            alert("Failed to load track.");
+            showNotification("Failed to load track.", 'error');
         }
-    };
+    }, [settings.playlist, updateSetting, loadAudioFile, loadLrcFile, setLyrics, play, showNotification]);
+
+    // Auto Advance logic — guarded against double-fire
+    React.useEffect(() => {
+        if (hasEnded && settings.playlist.length > 0 && settings.inputType === 'file' && !isAdvancingRef.current) {
+            isAdvancingRef.current = true;
+            const nextIdx = (settings.currentTrackIndex + 1) % settings.playlist.length;
+            playTrack(nextIdx).finally(() => { isAdvancingRef.current = false; });
+        }
+    }, [hasEnded, settings.playlist, settings.inputType, settings.currentTrackIndex, playTrack]);
 
     const handleDrag = useCallback((e: React.DragEvent) => {
         e.preventDefault();
@@ -197,6 +190,55 @@ export default function App() {
         }
     }, [updateSetting]);
 
+    // Process bgFile changes (either loaded from db or uploaded)
+    useEffect(() => {
+        if (!bgFile) {
+            setBgImage(null);
+            return;
+        }
+
+        if (bgFile.type.startsWith('video/')) {
+            const url = URL.createObjectURL(bgFile);
+            if (bgVideoRef.current) {
+                bgVideoRef.current.src = url;
+                bgVideoRef.current.load();
+                setBgMediaType('video');
+                setBgImage(bgVideoRef.current);
+            }
+        } else {
+            const reader = new FileReader();
+            reader.onload = (e) => {
+                const img = new Image();
+                img.onload = () => {
+                    setBgImage(img);
+                    setBgMediaType('image');
+                    applyMagicVibe(img);
+                };
+                img.src = e.target?.result as string;
+            };
+            reader.readAsDataURL(bgFile);
+        }
+    }, [bgFile, applyMagicVibe, setBgImage, setBgMediaType]);
+
+    // Process logoFile changes
+    useEffect(() => {
+        if (!logoFile) {
+            setLogoImage(null);
+            return;
+        }
+
+        const reader = new FileReader();
+        reader.onload = (e) => {
+            const img = new Image();
+            img.onload = () => {
+                setLogoImage(img);
+                applyMagicVibe(img);
+            };
+            img.src = e.target?.result as string;
+        };
+        reader.readAsDataURL(logoFile);
+    }, [logoFile, applyMagicVibe, setLogoImage]);
+
     const handleDrop = useCallback((e: React.DragEvent) => {
         e.preventDefault();
         e.stopPropagation();
@@ -207,60 +249,19 @@ export default function App() {
             if (audioFiles.length > 0) handlePlaylistLoad(audioFiles);
             const imageFile = files.find(f => f.type.startsWith('image/') || f.type.startsWith('video/'));
             if (imageFile) {
-                if (imageFile.type.startsWith('video/')) {
-                    const url = URL.createObjectURL(imageFile as Blob);
-                    if (bgVideoRef.current) {
-                        bgVideoRef.current.src = url;
-                        bgVideoRef.current.load();
-                        setBgMediaType('video');
-                        setBgImage(bgVideoRef.current);
-                    }
-                } else {
-                    const reader = new FileReader();
-                    reader.onload = (e) => {
-                        const img = new Image();
-                        img.onload = () => {
-                            setBgImage(img);
-                            setBgMediaType('image');
-                            applyMagicVibe(img);
-                        };
-                        img.src = e.target?.result as string;
-                    };
-                    reader.readAsDataURL(imageFile);
-                }
+                saveBgFile(imageFile);
             }
         }
-    }, [handlePlaylistLoad, applyMagicVibe]);
+    }, [handlePlaylistLoad, saveBgFile]);
 
     // Handle Asset Loads individually outside of drag-drop
-    const handleAssetLoad = (file: File, type: 'bg' | 'logo') => {
-        if (type === 'bg' && file.type.startsWith('video/')) {
-            const url = URL.createObjectURL(file as Blob);
-            if (bgVideoRef.current) {
-                bgVideoRef.current.src = url;
-                bgVideoRef.current.load();
-                setBgMediaType('video');
-                setBgImage(bgVideoRef.current);
-            }
-            return;
+    const handleAssetLoad = useCallback((file: File, type: 'bg' | 'logo') => {
+        if (type === 'bg') {
+            saveBgFile(file);
+        } else {
+            saveLogoFile(file);
         }
-
-        const reader = new FileReader();
-        reader.onload = (e) => {
-            const img = new Image();
-            img.onload = () => {
-                if (type === 'bg') {
-                    setBgImage(img);
-                    setBgMediaType('image');
-                } else {
-                    setLogoImage(img);
-                }
-                applyMagicVibe(img);
-            }
-            img.src = e.target?.result as string;
-        };
-        reader.readAsDataURL(file);
-    };
+    }, [saveBgFile, saveLogoFile]);
 
     const currentTrack = settings.playlist[settings.currentTrackIndex];
     const exportLoadEstimate = useMemo(() => estimateExportLoad({
@@ -355,31 +356,7 @@ export default function App() {
                             stopMic={stopMic}
                             startMic={startMic}
                             handlePlaylistLoad={handlePlaylistLoad}
-                            handleLrcLoad={(file) => attachLrcToTrack(settings.currentTrackIndex, file, () => {
-                                const reader = new FileReader();
-                                reader.onload = (e) => {
-                                    let text = e.target?.result as string;
-                                    text = text.replace(/^\uFEFF/, '');
-                                    const lines = text.split(/\r?\n/);
-                                    const parsed: any[] = [];
-                                    lines.forEach(line => {
-                                        const trimmed = line.trim();
-                                        if (!trimmed) return;
-                                        const lineTimeRegex = /\[\s*(\d+)\s*:\s*(\d+)(?:\s*[\.:,]\s*(\d+))?\s*\]/;
-                                        const lineMatch = lineTimeRegex.exec(trimmed);
-                                        if (lineMatch) {
-                                            const min = parseInt(lineMatch[1]);
-                                            const sec = parseInt(lineMatch[2]);
-                                            const ms = parseFloat('0.' + (lineMatch[3] || '0'));
-                                            const startTime = min * 60 + sec + ms;
-                                            let cleanLine = trimmed.slice(lineMatch.index + lineMatch[0].length);
-                                            parsed.push({ time: startTime, text: cleanLine.trim() });
-                                        }
-                                    });
-                                    setLyrics(parsed);
-                                };
-                                reader.readAsText(file);
-                            })}
+                            handleLrcLoad={(file) => attachLrcToTrack(settings.currentTrackIndex, file, loadLrcFile)}
                             handleAssetLoad={handleAssetLoad}
                             lyricsLoaded={lyrics.length > 0}
                             bgLoaded={!!bgImage}
@@ -438,31 +415,7 @@ export default function App() {
                                     onPlayTrack={playTrack}
                                     onRemoveTrack={removeTrack}
                                     onReorderPlaylist={reorderPlaylist}
-                                    onAttachLyrics={(index, file) => attachLrcToTrack(index, file, (f) => {
-                                        const reader = new FileReader();
-                                        reader.onload = (e) => {
-                                            let text = e.target?.result as string;
-                                            text = text.replace(/^\uFEFF/, '');
-                                            const lines = text.split(/\r?\n/);
-                                            const parsed: any[] = [];
-                                            lines.forEach(line => {
-                                                const trimmed = line.trim();
-                                                if (!trimmed) return;
-                                                const lineTimeRegex = /\[\s*(\d+)\s*:\s*(\d+)(?:\s*[\.:,]\s*(\d+))?\s*\]/;
-                                                const lineMatch = lineTimeRegex.exec(trimmed);
-                                                if (lineMatch) {
-                                                    const min = parseInt(lineMatch[1]);
-                                                    const sec = parseInt(lineMatch[2]);
-                                                    const ms = parseFloat('0.' + (lineMatch[3] || '0'));
-                                                    const startTime = min * 60 + sec + ms;
-                                                    let cleanLine = trimmed.slice(lineMatch.index + lineMatch[0].length);
-                                                    parsed.push({ time: startTime, text: cleanLine.trim() });
-                                                }
-                                            });
-                                            setLyrics(parsed);
-                                        };
-                                        reader.readAsText(f);
-                                    })}
+                                    onAttachLyrics={(index, file) => attachLrcToTrack(index, file, loadLrcFile)}
                                     opacity={settings.playlistParams.opacity}
                                     blur={settings.playlistParams.style === 'sad-style' ? 0 : 4}
                                     fontSize={settings.playlistParams.fontSize}

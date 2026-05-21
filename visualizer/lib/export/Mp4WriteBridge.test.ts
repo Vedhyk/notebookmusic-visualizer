@@ -36,7 +36,7 @@ describe('Mp4WriteBridge', () => {
         expect(stream.close).not.toHaveBeenCalled();
     });
 
-    it('can abort if final close fails', async () => {
+    it('marks itself as closed even when stream.close() rejects, and ignores subsequent writes', async () => {
         const stream = {
             write: vi.fn().mockResolvedValue(undefined),
             close: vi.fn().mockRejectedValue(new Error('disk full')),
@@ -45,9 +45,15 @@ describe('Mp4WriteBridge', () => {
 
         const bridge = new Mp4WriteBridge(stream);
 
-        await expect(bridge.close()).rejects.toThrow('disk full');
-        await bridge.abort();
+        // close() should NOT throw — it swallows the error
+        await bridge.close();
 
-        expect(stream.abort).toHaveBeenCalledTimes(1);
+        // Subsequent writes should be no-ops (bridge is closed)
+        await bridge.writeChunk({ id: 1, data: new Uint8Array([1]), position: 0 });
+        expect(stream.write).not.toHaveBeenCalled();
+
+        // Double-close should also be a no-op
+        await bridge.close();
+        expect(stream.close).toHaveBeenCalledTimes(1);
     });
 });

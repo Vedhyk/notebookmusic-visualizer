@@ -99,18 +99,20 @@ export const Toggle: React.FC<{
 );
 
 export const Select: React.FC<{
-    label: string;
+    label?: string;
     value: string;
     options: { value: string, label: string }[];
     onChange: (val: string) => void;
-}> = ({ label, value, options, onChange }) => (
-    <div className="mb-3">
-        <Label>{label}</Label>
+    className?: string;
+    selectClassName?: string;
+}> = ({ label, value, options, onChange, className = 'mb-3', selectClassName = '' }) => (
+    <div className={className}>
+        {label && <Label>{label}</Label>}
         <div className="relative">
             <select
                 value={value}
                 onChange={(e) => onChange((e.target as any).value)}
-                className="w-full bg-white/5 border border-white/10 text-neutral-300 text-[11px] rounded-lg p-2 pr-8 hover:border-white/20 focus:border-fuchsia-500/50 outline-none appearance-none transition-colors"
+                className={`w-full bg-white/5 border border-white/10 text-neutral-300 text-[11px] rounded-lg p-2 pr-8 hover:border-white/20 focus:border-fuchsia-500/50 outline-none appearance-none transition-colors ${selectClassName}`}
             >
                 {options.map(opt => <option key={opt.value} value={opt.value} className="bg-[#1a1721]">{opt.label}</option>)}
             </select>

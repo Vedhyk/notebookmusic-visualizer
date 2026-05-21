@@ -206,3 +206,14 @@ vi.mock('@ffmpeg/util', () => ({
 
 global.alert = vi.fn();
 
+// Mock IndexedDB utility
+vi.mock('../lib/utils/db', () => {
+    const store = new Map();
+    return {
+        storeFile: vi.fn(async (key, val) => { store.set(key, val); }),
+        getFile: vi.fn(async (key) => store.get(key) || null),
+        deleteFile: vi.fn(async (key) => { store.delete(key); }),
+        clearAllFiles: vi.fn(async () => { store.clear(); })
+    };
+});
+
