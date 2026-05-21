@@ -179,7 +179,6 @@ export interface PlaylistParams {
 }
 
 export interface AppState {
-  inputType: 'file' | 'mic';
   bgParams: BgParams;
   logoParams: LogoParams;
   lyricParams: LyricParams;

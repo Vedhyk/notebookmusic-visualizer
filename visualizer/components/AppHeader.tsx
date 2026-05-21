@@ -24,10 +24,10 @@ export function AppHeader({
             <div className="flex items-center gap-4 select-none">
                 <button
                     onClick={toggleTransparentMode}
-                    className={`p-2 rounded-xl transition-all duration-300 transform hover:scale-110 active:scale-90 ${transparentMode ? 'bg-fuchsia-600 text-white shadow-lg shadow-fuchsia-600/40' : 'text-neutral-500 hover:text-white hover:bg-white/5'}`}
-                    title="Toggle Transparent UI"
+                    className={`flex items-center gap-2 px-3 py-1.5 rounded-xl text-[10px] font-bold uppercase tracking-wider transition-all duration-300 transform hover:scale-105 active:scale-95 ${transparentMode ? 'bg-fuchsia-600 text-white shadow-lg shadow-fuchsia-600/40 border border-fuchsia-500/50' : 'text-neutral-500 hover:text-white hover:bg-white/5 border border-transparent'}`}
                 >
-                    <Eye className="w-5 h-5" />
+                    <Eye className="w-4 h-4" />
+                    <span>{transparentMode ? 'Opaque Mode' : 'Focus Mode'}</span>
                 </button>
 
                 <div className="flex items-center gap-3">

@@ -5,7 +5,6 @@ interface PlayerControlsProps {
     currentTime: number;
     duration: number;
     isPlaying: boolean;
-    usingMic: boolean;
     seek: (time: number) => void;
     togglePlay: () => void;
     prevTrack: () => void;
@@ -17,7 +16,6 @@ export function PlayerControls({
     currentTime,
     duration,
     isPlaying,
-    usingMic,
     seek,
     togglePlay,
     prevTrack,
@@ -32,8 +30,7 @@ export function PlayerControls({
 
     return (
         <div className={`relative pt-3 pb-4 px-6 border-t shrink-0 z-20 transition-all duration-500 ${transparentMode ? 'bg-black/80 border-transparent' : 'bg-[var(--bg-surface)] border-white/5 shadow-[0_-10px_30px_rgba(0,0,0,0.5)]'}`}>
-            {!usingMic ? (
-                <div className="max-w-4xl mx-auto w-full">
+            <div className="max-w-4xl mx-auto w-full">
                     {/* Progress Area */}
                     <div className="group mb-3 relative">
                         <div className="flex justify-between text-[10px] font-bold text-neutral-500 mb-1.5 px-1 uppercase tracking-tighter">
@@ -87,15 +84,6 @@ export function PlayerControls({
                         </div>
                     </div>
                 </div>
-            ) : (
-                <div className="flex flex-col items-center justify-center h-20 gap-2">
-                    <div className="flex items-center gap-2.5 px-4 py-2 bg-red-500/10 rounded-full border border-red-500/20">
-                        <div className="w-2.5 h-2.5 bg-red-500 rounded-full animate-pulse shadow-[0_0_10px_rgba(239,68,68,0.8)]"></div>
-                        <span className="text-[10px] font-black uppercase tracking-[0.2em] text-red-500">Live Input Active</span>
-                    </div>
-                    <p className="text-[9px] text-neutral-500 uppercase tracking-widest font-medium opacity-60">Visualizer responding to microphone signal</p>
-                </div>
-            )}
         </div>
     );
 }

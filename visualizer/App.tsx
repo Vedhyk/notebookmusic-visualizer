@@ -24,7 +24,6 @@ export default function App() {
     const [dragActive, setDragActive] = useState(false);
     const [currentView, setCurrentView] = useState<'home' | 'ai-sync'>('home');
     const [activeTab, setActiveTab] = useState<'bg' | 'logo' | 'lyrics' | 'playlist'>('bg');
-    const [showAdvancedExport, setShowAdvancedExport] = useState(false);
     const isAdvancingRef = useRef(false);
 
     // 1. Audio Player Hook
@@ -39,9 +38,6 @@ export default function App() {
         seek,
         destStream,
         getPreciseTime,
-        startMic,
-        stopMic,
-        usingMic,
         audioBuffer,
         suspend,
         resume,
@@ -144,12 +140,12 @@ export default function App() {
 
     // Auto Advance logic — guarded against double-fire
     React.useEffect(() => {
-        if (hasEnded && settings.playlist.length > 0 && settings.inputType === 'file' && !isAdvancingRef.current) {
+        if (hasEnded && settings.playlist.length > 0 && !isAdvancingRef.current) {
             isAdvancingRef.current = true;
             const nextIdx = (settings.currentTrackIndex + 1) % settings.playlist.length;
             playTrack(nextIdx).finally(() => { isAdvancingRef.current = false; });
         }
-    }, [hasEnded, settings.playlist, settings.inputType, settings.currentTrackIndex, playTrack]);
+    }, [hasEnded, settings.playlist, settings.currentTrackIndex, playTrack]);
 
     const handleDrag = useCallback((e: React.DragEvent) => {
         e.preventDefault();
@@ -353,8 +349,6 @@ export default function App() {
                             loadCustomPreset={loadCustomPreset}
                             deletePreset={deletePreset}
                             applyPreset={applyPreset}
-                            stopMic={stopMic}
-                            startMic={startMic}
                             handlePlaylistLoad={handlePlaylistLoad}
                             handleLrcLoad={(file) => attachLrcToTrack(settings.currentTrackIndex, file, loadLrcFile)}
                             handleAssetLoad={handleAssetLoad}
@@ -368,8 +362,6 @@ export default function App() {
                             exportLoadEstimate={exportLoadEstimate}
                             exportHealthReport={exportHealthReport}
                             lastOfflineExportReport={lastOfflineExportReport}
-                            showAdvancedExport={showAdvancedExport}
-                            setShowAdvancedExport={setShowAdvancedExport}
                         />
 
                         <div className="flex-1 flex flex-col relative overflow-hidden bg-[radial-gradient(ellipse_at_center,_var(--tw-gradient-stops))] from-fuchsia-900/10 via-[#0f0e17] to-black border-x border-white/5">
@@ -398,7 +390,6 @@ export default function App() {
                                 currentTime={currentTime}
                                 duration={duration}
                                 isPlaying={isPlaying}
-                                usingMic={usingMic}
                                 seek={seek}
                                 togglePlay={togglePlay}
                                 prevTrack={() => playTrack(settings.currentTrackIndex - 1)}

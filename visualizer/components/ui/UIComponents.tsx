@@ -5,27 +5,19 @@ export const ControlGroup: React.FC<{
     children: React.ReactNode;
     defaultOpen?: boolean;
     icon?: React.ReactNode;
-}> = ({ title, children, defaultOpen = false, icon }) => {
+}> = ({ title, children, icon }) => {
     return (
-        <details className="group mb-2 overflow-hidden" open={defaultOpen}>
-            <summary className="px-3 py-2.5 cursor-pointer flex items-center justify-between bg-transparent hover:bg-white/5 rounded-xl transition-all select-none text-neutral-400 hover:text-white border border-transparent hover:border-white/5">
+        <div className="mb-4 overflow-hidden">
+            <div className="px-3 py-2 flex items-center justify-between bg-transparent select-none text-neutral-400 border-b border-white/10 mb-2">
                 <div className="flex items-center gap-3">
-                    {icon && <span className="text-lg opacity-70 group-hover:opacity-100 group-hover:text-fuchsia-400 transition-all">{icon}</span>}
-                    <span className="text-xs font-semibold uppercase tracking-widest group-hover:text-white transition-colors">{title}</span>
+                    {icon && <span className="text-lg opacity-70 text-fuchsia-400">{icon}</span>}
+                    <span className="text-xs font-semibold uppercase tracking-widest text-white">{title}</span>
                 </div>
-                <svg
-                    className="w-3.5 h-3.5 text-neutral-600 transform group-open:rotate-180 transition-transform"
-                    fill="none"
-                    stroke="currentColor"
-                    viewBox="0 0 24 24"
-                >
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
-                </svg>
-            </summary>
-            <div className="p-4 pt-2 space-y-4 border-l border-white/5 ml-4.5 my-1">
+            </div>
+            <div className="px-3 pt-2 space-y-4 border-l border-white/5 ml-4.5 mb-2">
                 {children}
             </div>
-        </details>
+        </div>
     );
 };
 

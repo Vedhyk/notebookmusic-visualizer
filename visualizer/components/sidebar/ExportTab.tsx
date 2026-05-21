@@ -36,8 +36,6 @@ interface ExportTabProps {
     exportLoadEstimate: ExportLoadEstimate;
     exportHealthReport: ExportHealthReport;
     lastOfflineExportReport: OfflineExportReport | null;
-    showAdvancedExport: boolean;
-    setShowAdvancedExport: (val: boolean) => void;
 }
 
 export function ExportTab({
@@ -55,9 +53,7 @@ export function ExportTab({
     exportPreset,
     exportLoadEstimate,
     exportHealthReport,
-    lastOfflineExportReport,
-    showAdvancedExport,
-    setShowAdvancedExport
+    lastOfflineExportReport
 }: ExportTabProps) {
     const [templateKey, setTemplateKey] = React.useState(0);
     const loadTone = {
@@ -116,7 +112,7 @@ export function ExportTab({
                             {customPresets.map((p, i) => (
                                 <div key={i} className="flex items-center gap-1 group rounded-xl hover:bg-white/5 p-1 transition-colors border border-transparent hover:border-white/5">
                                     <button onClick={() => loadCustomPreset(p)} className="flex-1 text-left text-[11px] text-neutral-400 group-hover:text-white font-medium truncate px-2.5 py-1.5 transition-colors">{p.name}</button>
-                                    <button onClick={() => deletePreset(i)} className="text-neutral-600 hover:text-red-400 p-1.5 opacity-0 group-hover:opacity-100 transition-all">
+                                    <button onClick={() => deletePreset(i)} className="text-neutral-600 hover:text-red-400 p-1.5 opacity-50 group-hover:opacity-100 transition-all">
                                         <Trash2 className="w-3.5 h-3.5" />
                                     </button>
                                 </div>
@@ -244,60 +240,51 @@ export function ExportTab({
                         </div>
                     )}
 
-                    <button
-                        onClick={() => setShowAdvancedExport(!showAdvancedExport)}
-                        className="w-full mt-2 py-2.5 text-[10px] uppercase font-black text-neutral-500 hover:text-fuchsia-400 flex items-center justify-center gap-2 transition-all border border-dashed border-white/5 rounded-xl hover:border-fuchsia-500/30 hover:bg-white/5 group"
-                    >
-                        {showAdvancedExport ? 'Basic Settings' : 'Advanced Engine'}
-                        <ChevronDown className={`w-3 h-3 transition-transform duration-300 ${showAdvancedExport ? 'rotate-180' : ''}`} />
-                    </button>
+                    <div className="mt-6 pt-4 border-t border-white/5 space-y-4">
+                        <Label>Advanced Settings</Label>
+                        <Select
+                            label="Resolution"
+                            value={settings.videoSettings?.resolutionScale?.toString() || "1"}
+                            options={RESOLUTION_OPTIONS.map(o => ({ value: o.value.toString(), label: o.label }))}
+                            onChange={v => updateSetting('videoSettings.resolutionScale', parseFloat(v))}
+                        />
+                        <Select
+                            label="Framerates"
+                            value={settings.videoSettings?.fps?.toString() || "60"}
+                            options={FPS_OPTIONS.map(o => ({ value: o.value.toString(), label: o.label }))}
+                            onChange={v => updateSetting('videoSettings.fps', parseFloat(v))}
+                        />
+                        <Select
+                            label="Encoding Bitrate"
+                            value={settings.videoSettings?.bitrate?.toString() || "12"}
+                            options={BITRATE_OPTIONS.map(o => ({ value: o.value.toString(), label: o.label }))}
+                            onChange={v => updateSetting('videoSettings.bitrate', parseFloat(v))}
+                        />
 
-                    {showAdvancedExport && (
-                        <div className="mt-4 pt-4 border-t border-white/5 space-y-4 animate-in slide-in-from-top-2 duration-300">
-                            <Select
-                                label="Resolution"
-                                value={settings.videoSettings?.resolutionScale?.toString() || "1"}
-                                options={RESOLUTION_OPTIONS.map(o => ({ value: o.value.toString(), label: o.label }))}
-                                onChange={v => updateSetting('videoSettings.resolutionScale', parseFloat(v))}
-                            />
-                            <Select
-                                label="Framerates"
-                                value={settings.videoSettings?.fps?.toString() || "60"}
-                                options={FPS_OPTIONS.map(o => ({ value: o.value.toString(), label: o.label }))}
-                                onChange={v => updateSetting('videoSettings.fps', parseFloat(v))}
-                            />
-                            <Select
-                                label="Encoding Bitrate"
-                                value={settings.videoSettings?.bitrate?.toString() || "12"}
-                                options={BITRATE_OPTIONS.map(o => ({ value: o.value.toString(), label: o.label }))}
-                                onChange={v => updateSetting('videoSettings.bitrate', parseFloat(v))}
-                            />
-
-                            {settings.videoSettings.renderMode === 'offline' && (
-                                <div className="space-y-4 pt-2">
-                                    <div className="h-px bg-white/5" />
-                                    <Select
-                                        label="Codec Engine"
-                                        value={settings.videoSettings?.codec || 'h264'}
-                                        options={CODEC_OPTIONS}
-                                        onChange={v => updateSetting('videoSettings.codec', v)}
-                                    />
-                                    <Select
-                                        label="Compression Profile"
-                                        value={settings.videoSettings?.preset || 'fast'}
-                                        options={PRESET_OPTIONS}
-                                        onChange={v => updateSetting('videoSettings.preset', v)}
-                                    />
-                                    <SliderRow
-                                        label={`Quality (CRF: ${settings.videoSettings?.crf || 23})`}
-                                        value={settings.videoSettings?.crf || 23}
-                                        min={0} max={51} step={1}
-                                        onChange={v => updateSetting('videoSettings.crf', v)}
-                                    />
-                                </div>
-                            )}
-                        </div>
-                    )}
+                        {settings.videoSettings.renderMode === 'offline' && (
+                            <div className="space-y-4 pt-2">
+                                <div className="h-px bg-white/5" />
+                                <Select
+                                    label="Codec Engine"
+                                    value={settings.videoSettings?.codec || 'h264'}
+                                    options={CODEC_OPTIONS}
+                                    onChange={v => updateSetting('videoSettings.codec', v)}
+                                />
+                                <Select
+                                    label="Compression Profile"
+                                    value={settings.videoSettings?.preset || 'fast'}
+                                    options={PRESET_OPTIONS}
+                                    onChange={v => updateSetting('videoSettings.preset', v)}
+                                />
+                                <SliderRow
+                                    label={`Quality (CRF: ${settings.videoSettings?.crf || 23})`}
+                                    value={settings.videoSettings?.crf || 23}
+                                    min={0} max={51} step={1}
+                                    onChange={v => updateSetting('videoSettings.crf', v)}
+                                />
+                            </div>
+                        )}
+                    </div>
                 </div>
             </ControlGroup>
         </>

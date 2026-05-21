@@ -65,7 +65,6 @@ export const EXPORT_PRESETS: Record<string, { label: string, desc: string, setti
 };
 
 export const DEFAULT_STATE: AppState = {
-  inputType: 'file',
   bgParams: { type: 'image', color1: '#1a002e', color2: '#000000', opacity: 1.0, blur: 0, scale: 1.0, x: 0, y: 0, pulse: 0.05, flash: 0.0, shake: false },
   logoParams: { scale: 1.0, zoom: 1.0, pulse: 0.0, x: 0, y: 0, spin: 0, animationMode: 'spin', borderWidth: 0, borderColor: '#ffffff', borderMode: 'static', progressRing: false, bgColor: '#000000', bgOpacity: 0.0 },
   lyricParams: {

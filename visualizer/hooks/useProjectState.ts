@@ -204,8 +204,7 @@ export function useProjectState(showNotification?: (message: string, type?: 'inf
         setSettings(prev => ({
             ...prev,
             playlist: [...prev.playlist, ...newTracks],
-            currentTrackIndex: prev.playlist.length === 0 ? 0 : prev.currentTrackIndex,
-            inputType: 'file'
+            currentTrackIndex: prev.playlist.length === 0 ? 0 : prev.currentTrackIndex
         }));
     }, [setSettings, showNotification]);
 

@@ -178,12 +178,12 @@ export const PlaylistView: React.FC<PlaylistViewProps> = ({
                                         : ''}
                                 </span>
 
-                                {/* Controls (Hover Only) */}
-                                <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity bg-black/90 rounded px-1 absolute right-2 top-1/2 -translate-y-1/2 border border-white/20 z-10 shadow-xl">
+                                {/* Controls */}
+                                <div className="flex items-center gap-1 opacity-100 bg-black/40 group-hover:bg-black/90 rounded px-1 absolute right-2 top-1/2 -translate-y-1/2 border border-white/10 group-hover:border-white/20 z-10 shadow-xl transition-all">
                                     <button
                                         onClick={(e) => moveUp(e, i)}
                                         disabled={i === 0}
-                                        className="p-1.5 text-neutral-300 hover:text-white disabled:opacity-20 hover:bg-white/10 rounded"
+                                        className="p-1.5 text-neutral-400 hover:text-white disabled:opacity-20 hover:bg-white/10 rounded"
                                         title="Move Up"
                                     >
                                         <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="4"><polyline points="18 15 12 9 6 15"></polyline></svg>
@@ -191,21 +191,21 @@ export const PlaylistView: React.FC<PlaylistViewProps> = ({
                                     <button
                                         onClick={(e) => moveDown(e, i)}
                                         disabled={i === tracks.length - 1}
-                                        className="p-1.5 text-neutral-300 hover:text-white disabled:opacity-20 hover:bg-white/10 rounded"
+                                        className="p-1.5 text-neutral-400 hover:text-white disabled:opacity-20 hover:bg-white/10 rounded"
                                         title="Move Down"
                                     >
                                         <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="4"><polyline points="6 9 12 15 18 9"></polyline></svg>
                                     </button>
                                     <button
                                         onClick={(e) => triggerFileSelect(e, i)}
-                                        className={`p-1.5 hover:bg-white/10 rounded ${track.lyricFile ? 'text-fuchsia-400' : 'text-neutral-300 hover:text-white'}`}
+                                        className={`p-1.5 hover:bg-white/10 rounded ${track.lyricFile ? 'text-fuchsia-400' : 'text-neutral-400 hover:text-white'}`}
                                         title={track.lyricFile ? `Lyrics attached: ${track.lyricFile.name}` : "Attach Lyrics (.lrc)"}
                                     >
                                         <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline><line x1="16" y1="13" x2="8" y2="13"></line><line x1="16" y1="17" x2="8" y2="17"></line><polyline points="10 9 9 9 8 9"></polyline></svg>
                                     </button>
                                     <button
                                         onClick={(e) => remove(e, i)}
-                                        className="p-1.5 text-neutral-300 hover:text-red-400 hover:bg-white/10 rounded"
+                                        className="p-1.5 text-neutral-400 hover:text-red-400 hover:bg-white/10 rounded"
                                         title="Remove"
                                     >
                                         <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
