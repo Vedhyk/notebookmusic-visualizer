@@ -105,6 +105,13 @@ export function SettingsSidebar({
         extreme: 'border-red-500/30 bg-red-500/10 text-red-200'
     }[exportLoadEstimate.risk];
 
+    const formatExportBytes = (bytes?: number) => {
+        if (!bytes || bytes <= 0) return '0 B';
+        const mb = bytes / 1_000_000;
+        if (mb >= 1) return `${mb.toFixed(mb >= 100 ? 0 : 1)} MB`;
+        return `${Math.round(bytes / 1000)} KB`;
+    };
+
     return (
         <div className={`w-[var(--sidebar-left-width)] border-r flex flex-col shrink-0 transition-all ${settings.transparentMode ? 'bg-black/20 border-transparent backdrop-blur-md' : 'bg-[var(--bg-surface)] border-white/5 shadow-2xl'}`}>
             <div className="flex-1 overflow-y-auto custom-scrollbar p-4 space-y-2">
@@ -571,6 +578,14 @@ export function SettingsSidebar({
                                     <div className="rounded-lg bg-white/5 px-2.5 py-2">
                                         <div className="text-[9px] font-bold uppercase tracking-widest text-neutral-500">Frames</div>
                                         <div className="mt-1 text-[11px] font-bold text-white">{lastOfflineExportReport.totalFrames.toLocaleString()}</div>
+                                    </div>
+                                    <div className="rounded-lg bg-white/5 px-2.5 py-2">
+                                        <div className="text-[9px] font-bold uppercase tracking-widest text-neutral-500">Validation</div>
+                                        <div className="mt-1 text-[11px] font-bold text-white">{lastOfflineExportReport.validation || 'not-run'}</div>
+                                    </div>
+                                    <div className="rounded-lg bg-white/5 px-2.5 py-2">
+                                        <div className="text-[9px] font-bold uppercase tracking-widest text-neutral-500">Written</div>
+                                        <div className="mt-1 text-[11px] font-bold text-white">{formatExportBytes(lastOfflineExportReport.bytesWritten)}</div>
                                     </div>
                                 </div>
                                 <div className="mt-2 text-[10px] text-neutral-500">

@@ -234,6 +234,8 @@ describe('App export flow', () => {
         expect(await screen.findByText('Last Export')).toBeInTheDocument();
         expect(screen.getByText('success')).toBeInTheDocument();
         expect(screen.getByText('1920x1080 at 30 fps')).toBeInTheDocument();
+        expect(screen.getByText('Validation')).toBeInTheDocument();
+        expect(screen.getByText('not-run')).toBeInTheDocument();
     });
 
     it('shows export health estimates in the render panel', async () => {
