@@ -458,6 +458,96 @@ export function CompositionTab({
                                     />
                                 </div>
 
+                                <div className="space-y-4 pt-4 border-t border-white/5">
+                                    <Label>Track Presentation</Label>
+                                    <Select
+                                        label="Text Alignment"
+                                        value={settings.playlistParams.textAlign || 'left'}
+                                        options={[
+                                            { value: 'left', label: 'Left' },
+                                            { value: 'center', label: 'Center' },
+                                            { value: 'right', label: 'Right' }
+                                        ]}
+                                        onChange={v => updateSetting('playlistParams.textAlign', v)}
+                                    />
+                                    <Select
+                                        label="Index Style"
+                                        value={settings.playlistParams.indexStyle || 'numbers'}
+                                        options={[
+                                            { value: 'numbers', label: 'Numbers (01.)' },
+                                            { value: 'bullets', label: 'Bullets (•)' },
+                                            { value: 'hidden', label: 'Hidden' }
+                                        ]}
+                                        onChange={v => updateSetting('playlistParams.indexStyle', v)}
+                                    />
+                                    <Select
+                                        label="Active Indicator"
+                                        value={settings.playlistParams.activeIndicator || 'eq'}
+                                        options={[
+                                            { value: 'eq', label: 'EQ Bars' },
+                                            { value: 'arrow', label: 'Arrow (▶)' },
+                                            { value: 'note', label: 'Music Note (♪)' },
+                                            { value: 'color', label: 'Color Only' }
+                                        ]}
+                                        onChange={v => updateSetting('playlistParams.activeIndicator', v)}
+                                    />
+                                    <SliderRow
+                                        label="Item Spacing"
+                                        value={settings.playlistParams.itemSpacing || 0}
+                                        min={0}
+                                        max={100}
+                                        step={1}
+                                        onChange={v => updateSetting('playlistParams.itemSpacing', v)}
+                                    />
+                                    <Toggle
+                                        label="Show Duration"
+                                        checked={settings.playlistParams.showDuration || false}
+                                        onChange={v => updateSetting('playlistParams.showDuration', v)}
+                                    />
+                                </div>
+
+                                <div className="space-y-4 pt-4 border-t border-white/5">
+                                    <Label>Background Panel</Label>
+                                    <Toggle
+                                        label="Enable Background Box"
+                                        checked={settings.playlistParams.showBackground || false}
+                                        onChange={v => updateSetting('playlistParams.showBackground', v)}
+                                    />
+                                    {settings.playlistParams.showBackground && (
+                                        <div className="grid grid-cols-2 gap-3 pt-2">
+                                            <ColorInput
+                                                label="Bg Color"
+                                                value={settings.playlistParams.backgroundColor || '#000000'}
+                                                onChange={v => updateSetting('playlistParams.backgroundColor', v)}
+                                            />
+                                            <SliderRow
+                                                label="Bg Opacity"
+                                                value={settings.playlistParams.backgroundOpacity ?? 0.5}
+                                                min={0}
+                                                max={1}
+                                                step={0.05}
+                                                onChange={v => updateSetting('playlistParams.backgroundOpacity', v)}
+                                            />
+                                            <SliderRow
+                                                label="Radius"
+                                                value={settings.playlistParams.backgroundRadius ?? 10}
+                                                min={0}
+                                                max={100}
+                                                step={1}
+                                                onChange={v => updateSetting('playlistParams.backgroundRadius', v)}
+                                            />
+                                            <SliderRow
+                                                label="Padding"
+                                                value={settings.playlistParams.backgroundPadding ?? 20}
+                                                min={0}
+                                                max={100}
+                                                step={1}
+                                                onChange={v => updateSetting('playlistParams.backgroundPadding', v)}
+                                            />
+                                        </div>
+                                    )}
+                                </div>
+
                                 {settings.playlistParams.style === 'bottom-bar' && (
                                     <div className="grid grid-cols-2 gap-3 items-end pt-2 border-t border-white/5">
                                         <SliderRow

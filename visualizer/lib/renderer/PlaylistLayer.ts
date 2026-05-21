@@ -40,7 +40,6 @@ export class PlaylistLayer implements VisualizerLayer {
         const fontSize = playlistParams.fontSize * (W / 1920);
         const fontFamily = settings.playlistParams.style === 'sad-style' ? playlistParams.subtitleFont : '"Roboto", sans-serif';
         ctx.font = `bold ${fontSize}px ${fontFamily}`;
-        ctx.textAlign = 'left';
         ctx.textBaseline = 'top';
 
         const startX = playlistParams.x;
@@ -48,14 +47,40 @@ export class PlaylistLayer implements VisualizerLayer {
 
         const numCols = isPortrait ? 1 : playlistParams.columns;
         const colWidth = (W - startX * 2) / numCols;
-        const rowHeight = fontSize * 1.8;
-        const tracksPerCol = Math.ceil(playlist.length / numCols);
+        const itemSpacing = playlistParams.itemSpacing || 0;
+        const rowHeight = fontSize * 1.8 + itemSpacing;
+        
+        const tracksToRender = playlist.slice(0, playlistParams.maxTracks);
+        const tracksPerCol = Math.ceil(tracksToRender.length / numCols);
 
-        playlist.slice(0, playlistParams.maxTracks).forEach((track, i) => {
+        // Render Background Panel if enabled
+        if (playlistParams.showBackground) {
+            const bgPadding = playlistParams.backgroundPadding ?? 20;
+            const bgRadius = playlistParams.backgroundRadius ?? 10;
+            const totalCols = Math.min(tracksToRender.length, numCols);
+            const panelW = totalCols * colWidth + bgPadding * 2;
+            const panelH = tracksPerCol * rowHeight + bgPadding * 2;
+            
+            ctx.save();
+            ctx.fillStyle = playlistParams.backgroundColor || '#000000';
+            ctx.globalAlpha = (playlistParams.opacity) * (playlistParams.backgroundOpacity ?? 0.5);
+            this.roundRect(ctx, startX - bgPadding, startY - bgPadding, panelW, panelH, bgRadius);
+            ctx.fill();
+            ctx.restore();
+        }
+
+        const align = playlistParams.textAlign || 'left';
+        ctx.textAlign = align;
+
+        tracksToRender.forEach((track, i) => {
             const col = Math.floor(i / tracksPerCol);
             const row = i % tracksPerCol;
 
-            const x = startX + col * colWidth;
+            // Calculate x based on alignment
+            let x = startX + col * colWidth;
+            if (align === 'center') x += colWidth / 2;
+            else if (align === 'right') x += colWidth - 20; // 20px padding from edge
+
             const y = startY + row * rowHeight;
 
             const isActive = i === settings.currentTrackIndex;
@@ -66,26 +91,54 @@ export class PlaylistLayer implements VisualizerLayer {
 
             ctx.fillStyle = isActive ? playlistParams.activeColor : playlistParams.color;
 
-            // Draw Index (01., 02.)
-            const idxStr = (i + 1).toString().padStart(2, '0') + '. ';
-            ctx.fillText(idxStr, x, y);
+            // Format Index String
+            let idxStr = '';
+            const idxStyle = playlistParams.indexStyle || 'numbers';
+            if (idxStyle === 'numbers') idxStr = (i + 1).toString().padStart(2, '0') + '. ';
+            else if (idxStyle === 'bullets') idxStr = '• ';
 
-            // Draw Name
-            const idxWidth = ctx.measureText(idxStr).width;
-            ctx.fillText(track.name, x + idxWidth, y);
+            // Draw Index & Name
+            const idxWidth = idxStr ? ctx.measureText(idxStr).width : 0;
+            let titleText = track.name.replace(/\.[^/.]+$/, "");
+            
+            // Optionally add duration
+            if (playlistParams.showDuration && track.duration > 0) {
+                const durStr = `${Math.floor(track.duration / 60)}:${(Math.floor(track.duration % 60)).toString().padStart(2, '0')}`;
+                titleText += ` [${durStr}]`;
+            }
 
-            // Draw small EQ bars if active
-            if (isActive && frequencyData) {
-                const nameMetrics = ctx.measureText(track.name);
-                const eqX = x + idxWidth + nameMetrics.width + 15;
-                const barW = 3 * (W / 1920);
-                const barSpacing = 4 * (W / 1920);
+            if (align === 'left') {
+                if (idxStr) ctx.fillText(idxStr, x, y);
+                ctx.fillText(titleText, x + idxWidth, y);
+            } else if (align === 'right') {
+                ctx.fillText(idxStr + titleText, x, y);
+            } else {
+                ctx.fillText(idxStr + titleText, x, y);
+            }
 
-                for (let b = 0; b < 4; b++) {
-                    const fIdx = Math.floor(b * 10);
-                    const val = frequencyData[fIdx] / 255;
-                    const bH = val * fontSize * 0.8;
-                    ctx.fillRect(eqX + b * (barW + barSpacing), y + (fontSize / 2) - (bH / 2), barW, bH);
+            // Draw Active Indicator
+            if (isActive) {
+                const indicator = playlistParams.activeIndicator || 'eq';
+                const totalWidth = ctx.measureText(idxStr + titleText).width;
+                
+                let indX = x;
+                if (align === 'left') indX = x + totalWidth + 15;
+                else if (align === 'center') indX = x + totalWidth / 2 + 15;
+                else if (align === 'right') indX = x + 15;
+
+                if (indicator === 'eq' && frequencyData) {
+                    const barW = 3 * (W / 1920);
+                    const barSpacing = 4 * (W / 1920);
+                    for (let b = 0; b < 4; b++) {
+                        const fIdx = Math.floor(b * 10);
+                        const val = frequencyData[fIdx] / 255;
+                        const bH = val * fontSize * 0.8;
+                        ctx.fillRect(indX + b * (barW + barSpacing), y + (fontSize / 2) - (bH / 2), barW, bH);
+                    }
+                } else if (indicator === 'arrow') {
+                    ctx.fillText('▶', indX, y);
+                } else if (indicator === 'note') {
+                    ctx.fillText('♪', indX, y);
                 }
             }
         });

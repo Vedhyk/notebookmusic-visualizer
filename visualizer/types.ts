@@ -176,6 +176,18 @@ export interface PlaylistParams {
   gridScale: number;
   headerLabel: string;
   playingPrefix: string;
+  
+  // New features
+  textAlign?: 'left' | 'center' | 'right';
+  itemSpacing?: number;
+  indexStyle?: 'numbers' | 'bullets' | 'hidden';
+  showDuration?: boolean;
+  showBackground?: boolean;
+  backgroundColor?: string;
+  backgroundOpacity?: number;
+  backgroundRadius?: number;
+  backgroundPadding?: number;
+  activeIndicator?: 'eq' | 'arrow' | 'note' | 'color';
 }
 
 export interface AppState {

@@ -125,7 +125,17 @@ export const DEFAULT_STATE: AppState = {
     rowHeight: 32,
     gridScale: 1.0,
     headerLabel: 'PLAYLIST',
-    playingPrefix: 'PLAYING'
+    playingPrefix: 'PLAYING',
+    textAlign: 'left',
+    itemSpacing: 0,
+    indexStyle: 'numbers',
+    showDuration: false,
+    showBackground: false,
+    backgroundColor: '#000000',
+    backgroundOpacity: 0.5,
+    backgroundRadius: 10,
+    backgroundPadding: 20,
+    activeIndicator: 'eq'
   }
 };
 
