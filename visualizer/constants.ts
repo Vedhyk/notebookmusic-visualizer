@@ -84,7 +84,7 @@ export const DEFAULT_STATE: AppState = {
   textOverlay: { text: '', size: 60, x: 0, y: 350, color: '#ffffff', font: "'Bebas Neue', sans-serif", animation: 'none', animationSpeed: 1.0 },
   progressParams: { type: 'none', location: 'bottom', color: '#00e5ff', thickness: 4, scale: 1.0 },
   layers: {
-    orbit: { active: true, style: 'ring', count: 60, count2: 90, dotSize: 4, length: 1.0, speed: 0.002, spacing: 1.2, radiusScale: 1.0, radiusScale2: 1.2, color2Length: 1.0, color2Width: 2, sensitivity: 1.0, beatSync: 0.2 },
+    orbit: { active: true, style: 'ring', count: 60, count2: 90, dotSize: 4, length: 1.0, speed: 0.002, spacing: 1.2, radiusScale: 1.0, radiusScale2: 1.2, color2Length: 1.0, color2Width: 2, sensitivity: 1.0, beatSync: 0.2, densitySync: 0.0 },
     bars: { active: false, type: 'mirror', panX: 0, panY: 0, scale: 1.0, colors: ['#ff00cc', '#9900ff', '#00ccff'], beatSync: 1.0 },
     wave: { active: false, color: '#00e5ff' },
     snow: { active: true, color: '#ffffff', size: 2.0, speed: 1.0, count: 100, beatSync: 3.0, colorMode: 'single' }

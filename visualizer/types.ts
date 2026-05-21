@@ -77,6 +77,7 @@ export interface LayerOrbit {
   color2Width: number;
   sensitivity: number;
   beatSync: number;
+  densitySync: number;
 }
 
 export interface LayerBars {
