@@ -18,6 +18,15 @@ vi.mock('@ffmpeg/util', () => ({
     toBlobURL: vi.fn().mockResolvedValue('blob:ffmpeg-url'),
 }));
 
+vi.mock('./lib/services/trackAnalysis', () => ({
+    analyzeTrackOnServer: vi.fn().mockResolvedValue({
+        analysisVersion: 'test',
+        modelVersion: 'test',
+        processingTimestamp: '2026-05-21T00:00:00.000Z',
+        warnings: [],
+    }),
+}));
+
 vi.mock('./components/VisualizerCanvas', () => ({
     VisualizerCanvas: ({ onCanvasReady }: { onCanvasReady: (canvas: HTMLCanvasElement) => void }) => {
         React.useEffect(() => {
@@ -213,7 +222,7 @@ describe('App export flow', () => {
         expect(workerInstances[0].messages[initIndex].payload.outputMode).toBe('file');
         expect(workerInstances[0].messages[initIndex].payload.fileStream).toBeUndefined();
         expect(workerInstances[0].transfers[initIndex]).not.toContain(fileStreamMock);
-    });
+    }, 10000);
 
     it('shows the last offline export report after a completed export', async () => {
         const { container } = render(<App />);

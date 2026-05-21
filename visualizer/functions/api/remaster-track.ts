@@ -1,0 +1,82 @@
+import {
+  RemasterAudioUnsupportedError,
+  renderHighEndWavOnServer,
+} from '../_shared/remasterAudioEngine';
+import type { TrackAnalysisResult } from '../_shared/audioAnalysisEngine';
+
+type RemasterTrackEnv = Record<string, never>;
+
+const jsonHeaders = {
+  'Content-Type': 'application/json',
+};
+
+const parseAnalysis = (value: FormDataEntryValue | null): TrackAnalysisResult | null => {
+  if (typeof value !== 'string' || !value.trim()) return null;
+  try {
+    return JSON.parse(value) as TrackAnalysisResult;
+  } catch {
+    return null;
+  }
+};
+
+export const onRequestPost: PagesFunction<RemasterTrackEnv> = async ({ request }) => {
+  try {
+    const formData = await request.formData();
+    const audioFile = formData.get('audio_file');
+    const analysis = parseAnalysis(formData.get('analysis'));
+
+    if (!(audioFile instanceof File)) {
+      return new Response(JSON.stringify({ error: "Missing multipart form field 'audio_file'." }), {
+        status: 400,
+        headers: jsonHeaders,
+      });
+    }
+
+    if (!analysis) {
+      return new Response(JSON.stringify({ error: "Missing or invalid multipart form field 'analysis'." }), {
+        status: 400,
+        headers: jsonHeaders,
+      });
+    }
+
+    const result = await renderHighEndWavOnServer({ audioFile, analysis });
+    return new Response(result.wavBuffer, {
+      status: 200,
+      headers: {
+        'Content-Type': result.mimeType,
+        'Content-Disposition': `attachment; filename="${result.fileName}"`,
+        'X-Remaster-Engine': 'server-pcm-wav-v1',
+        'X-Remaster-Sample-Rate': String(result.profile.output.sampleRate),
+        'X-Remaster-Bit-Depth': String(result.profile.output.bitDepth),
+        'X-Remaster-Peak-Ceiling-Dbfs': String(result.profile.output.peakCeilingDbfs),
+      },
+    });
+  } catch (error: any) {
+    if (error instanceof RemasterAudioUnsupportedError || error?.code === 'PCM_WAV_REQUIRED') {
+      return new Response(JSON.stringify({
+        error: error.message,
+        code: error.code,
+      }), {
+        status: error.status || 415,
+        headers: jsonHeaders,
+      });
+    }
+
+    return new Response(JSON.stringify({
+      error: error?.message || 'Track remaster failed.',
+    }), {
+      status: 500,
+      headers: jsonHeaders,
+    });
+  }
+};
+
+export const onRequestOptions: PagesFunction<RemasterTrackEnv> = async () => (
+  new Response(null, {
+    status: 204,
+    headers: {
+      ...jsonHeaders,
+      Allow: 'POST, OPTIONS',
+    },
+  })
+);

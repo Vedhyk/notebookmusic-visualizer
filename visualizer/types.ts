@@ -1,4 +1,6 @@
 
+import type { TrackAnalysisResult } from './lib/services/trackAnalysis';
+
 export interface BgParams {
   type: 'image' | 'gradient' | 'solid';
   color1: string;
@@ -145,6 +147,9 @@ export interface Track {
   name: string;
   duration: number; // Will be set when loaded, or 0 initially
   lyricFile?: File; // New: Associated lyric file
+  analysisStatus?: 'pending' | 'completed' | 'error';
+  analysis?: TrackAnalysisResult;
+  analysisError?: string;
 }
 
 export type BatchItemStatus = 'pending' | 'processing' | 'completed' | 'error';

@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { Track } from '../types';
-import { SparklesIcon, Loader2Icon } from './lyricsync/Icons';
+import { SparklesIcon, Loader2Icon, Wand2Icon, CheckCircleIcon } from './lyricsync/Icons';
 
 interface PlaylistViewProps {
     tracks: Track[];
@@ -11,6 +11,10 @@ interface PlaylistViewProps {
     onAttachLyrics: (index: number, file: File) => void;
     onRenameTrack: (index: number, newName: string) => void;
     onGenerateLyrics?: (index: number, syncMode?: 'auto' | 'karaoke' | 1 | 2 | 3) => Promise<void>;
+    onActivateRemaster?: (index: number) => void;
+    onReleaseRemaster?: (index: number) => void;
+    activeRemasterTrackId?: string | null;
+    processingRemasterTrackId?: string | null;
     isTransparent?: boolean;
     opacity?: number;
     blur?: number;
@@ -21,6 +25,7 @@ interface PlaylistViewProps {
 
 export const PlaylistView: React.FC<PlaylistViewProps> = ({
     tracks, currentIndex, onPlayTrack, onRemoveTrack, onReorderPlaylist, onAttachLyrics, onRenameTrack, onGenerateLyrics,
+    onActivateRemaster, onReleaseRemaster, activeRemasterTrackId, processingRemasterTrackId,
     isTransparent, opacity = 0.6, blur = 4, fontSize = 14, fontFamily = "'Montserrat', sans-serif", activeIndicatorScale = 1.0
 }) => {
     const [draggedIndex, setDraggedIndex] = useState<number | null>(null);
@@ -125,6 +130,38 @@ export const PlaylistView: React.FC<PlaylistViewProps> = ({
         }
     };
 
+    const getTrackDisplayName = (track: Track) => track.name.replace(/\.[^/.]+$/, "");
+
+    const getReleaseRemasterState = (track: Track) => {
+        const displayName = getTrackDisplayName(track);
+        const isRendering = processingRemasterTrackId === track.id;
+        const isPending = track.analysisStatus === 'pending';
+        const isUnavailable = track.analysisStatus === 'error' || !track.analysis;
+        const label = isRendering
+            ? `Rendering Remaster for ${displayName}`
+            : isPending
+                ? `Analyzing Remaster for ${displayName}`
+                : isUnavailable
+                    ? `Remaster Unavailable for ${displayName}`
+                    : `Release Remaster for ${displayName}`;
+
+        return {
+            label,
+            disabled: !onReleaseRemaster || isRendering || isPending || isUnavailable,
+            isRendering,
+            isPending,
+            isUnavailable,
+        };
+    };
+
+    const releaseRemaster = (e: React.MouseEvent, index: number) => {
+        e.preventDefault();
+        e.stopPropagation();
+        const track = tracks[index];
+        if (!track || getReleaseRemasterState(track).disabled) return;
+        onReleaseRemaster?.(index);
+    };
+
     // If no tracks, we don't need to render anything
     if (tracks.length === 0) return null;
 
@@ -213,6 +250,18 @@ export const PlaylistView: React.FC<PlaylistViewProps> = ({
         backdropFilter: `blur(${blur}px)`,
         WebkitBackdropFilter: `blur(${blur}px)`
     };
+    const activeTrack = currentIndex >= 0 ? tracks[currentIndex] : undefined;
+    const remasterIsActive = !!activeTrack && activeRemasterTrackId === activeTrack.id;
+    const remasterIsPending = activeTrack?.analysisStatus === 'pending';
+    const remasterIsUnavailable = activeTrack?.analysisStatus === 'error' || !activeTrack?.analysis;
+    const remasterButtonLabel = remasterIsActive
+        ? 'Remaster Active'
+        : remasterIsPending
+            ? 'Analyzing Remaster'
+            : remasterIsUnavailable
+                ? 'Remaster Unavailable'
+                : 'Activate Remaster';
+    const remasterDisabled = !activeTrack || !onActivateRemaster || remasterIsActive || remasterIsPending || remasterIsUnavailable;
 
     return (
         <div
@@ -338,7 +387,7 @@ export const PlaylistView: React.FC<PlaylistViewProps> = ({
                                             style={{ fontSize: `${fontSize}px`, fontFamily: fontFamily }}
                                             onDoubleClick={(e) => startRename(e, i)}
                                         >
-                                            {track.name.replace(/\.[^/.]+$/, "")}
+                                            {getTrackDisplayName(track)}
                                         </span>
                                     )}
                                 </div>
@@ -409,6 +458,31 @@ export const PlaylistView: React.FC<PlaylistViewProps> = ({
                                             )}
                                         </button>
                                     )}
+                                    {(() => {
+                                        const remasterState = getReleaseRemasterState(track);
+                                        return (
+                                            <button
+                                                type="button"
+                                                onClick={(e) => releaseRemaster(e, i)}
+                                                disabled={remasterState.disabled}
+                                                className={`p-1.5 rounded transition-colors ${
+                                                    remasterState.isRendering || remasterState.isPending
+                                                        ? 'text-cyan-300 cursor-wait'
+                                                        : remasterState.isUnavailable
+                                                            ? 'text-neutral-600 cursor-not-allowed'
+                                                            : 'text-cyan-300 hover:text-white hover:bg-cyan-300/10'
+                                                }`}
+                                                title={remasterState.label}
+                                                aria-label={remasterState.label}
+                                            >
+                                                {remasterState.isRendering || remasterState.isPending ? (
+                                                    <Loader2Icon className="w-3.5 h-3.5 animate-spin" />
+                                                ) : (
+                                                    <Wand2Icon className="w-3.5 h-3.5" />
+                                                )}
+                                            </button>
+                                        );
+                                    })()}
                                     <button
                                         onClick={(e) => startRename(e, i)}
                                         className="p-1.5 text-neutral-400 hover:text-white hover:bg-white/10 rounded"
@@ -428,6 +502,34 @@ export const PlaylistView: React.FC<PlaylistViewProps> = ({
                         );
                     })}
                 </div>
+            </div>
+            <div className="shrink-0 border-t border-white/10 bg-black/35 px-3 py-3">
+                <button
+                    type="button"
+                    onClick={() => {
+                        if (!remasterDisabled && activeTrack) {
+                            onActivateRemaster?.(currentIndex);
+                        }
+                    }}
+                    disabled={remasterDisabled}
+                    className={`w-full h-10 rounded-lg border text-[11px] font-black uppercase tracking-[0.16em] flex items-center justify-center gap-2 transition-all ${
+                        remasterIsActive
+                            ? 'bg-emerald-500/15 border-emerald-400/30 text-emerald-300'
+                            : remasterDisabled
+                                ? 'bg-white/[0.03] border-white/10 text-white/35 cursor-not-allowed'
+                                : 'bg-cyan-400/10 border-cyan-300/25 text-cyan-200 hover:bg-cyan-400/18 hover:border-cyan-200/45 hover:text-white'
+                    }`}
+                    title={remasterButtonLabel}
+                >
+                    {remasterIsActive ? (
+                        <CheckCircleIcon className="w-4 h-4" />
+                    ) : remasterIsPending ? (
+                        <Loader2Icon className="w-4 h-4 animate-spin" />
+                    ) : (
+                        <Wand2Icon className="w-4 h-4" />
+                    )}
+                    <span>{remasterButtonLabel}</span>
+                </button>
             </div>
         </div>
     );

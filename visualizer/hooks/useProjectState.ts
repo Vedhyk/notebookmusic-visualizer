@@ -2,6 +2,7 @@ import { useState, useCallback, useEffect } from 'react';
 import { AppState, Preset, LyricLine, Track } from '../types';
 import { DEFAULT_STATE, GENRE_PRESETS } from '../constants';
 import { storeFile, getFile, deleteFile } from '../lib/utils/db';
+import { analyzeTrackOnServer } from '../lib/services/trackAnalysis';
 
 const PRESETS_KEY = 'notebook_music_presets_v2';
 const SETTINGS_KEY = 'notebook_music_settings_v3';
@@ -45,7 +46,10 @@ export function useProjectState(showNotification?: (message: string, type?: 'inf
                                 id: trackMeta.id,
                                 file: audioFile,
                                 name: trackMeta.name,
-                                duration: trackMeta.duration
+                                duration: trackMeta.duration,
+                                analysisStatus: (trackMeta as any).analysisStatus,
+                                analysis: (trackMeta as any).analysis,
+                                analysisError: (trackMeta as any).analysisError
                             };
                             
                             if ((trackMeta as any).hasLyricFile) {
@@ -93,7 +97,10 @@ export function useProjectState(showNotification?: (message: string, type?: 'inf
                     id: t.id,
                     name: t.name,
                     duration: t.duration,
-                    hasLyricFile: !!t.lyricFile
+                    hasLyricFile: !!t.lyricFile,
+                    analysisStatus: t.analysisStatus,
+                    analysis: t.analysis,
+                    analysisError: t.analysisError
                 }))
             };
             window.localStorage.setItem(SETTINGS_KEY, JSON.stringify(serialized));
@@ -177,6 +184,50 @@ export function useProjectState(showNotification?: (message: string, type?: 'inf
         }
     }, [customPresets, setCustomPresets]);
 
+    const updateTrackAnalysis = useCallback(async (
+        trackId: string,
+        file: File,
+        metadata: Record<string, unknown>,
+        optionalLyrics?: string | null
+    ) => {
+        try {
+            const analysis = await analyzeTrackOnServer(file, metadata, optionalLyrics);
+            setSettings(prev => ({
+                ...prev,
+                playlist: prev.playlist.map(track => track.id === trackId
+                    ? {
+                        ...track,
+                        analysisStatus: 'completed',
+                        analysis,
+                        analysisError: undefined
+                    }
+                    : track
+                )
+            }));
+        } catch (error: any) {
+            console.warn("Server-side track analysis failed", error);
+            setSettings(prev => ({
+                ...prev,
+                playlist: prev.playlist.map(track => track.id === trackId
+                    ? {
+                        ...track,
+                        analysisStatus: 'error',
+                        analysisError: error?.message || 'Server-side track analysis failed.'
+                    }
+                    : track
+                )
+            }));
+        }
+    }, [setSettings]);
+
+    const createTrackAnalysisMetadata = useCallback((file: File, trackName: string) => ({
+        title: trackName,
+        file_name: file.name,
+        mime_type: file.type || 'application/octet-stream',
+        file_size_bytes: file.size,
+        source: 'playlist_queue_upload'
+    }), []);
+
     const handlePlaylistLoad = useCallback(async (files: File[]) => {
         const audioFiles = files.filter(f => f.type.startsWith('audio/'));
         if (audioFiles.length === 0) {
@@ -190,11 +241,13 @@ export function useProjectState(showNotification?: (message: string, type?: 'inf
             const trackId = typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : Math.random().toString(36).substr(2, 9);
             try {
                 await storeFile(`track_audio_${trackId}`, f);
+                const trackName = f.name.replace(/\.[^/.]+$/, "");
                 newTracks.push({
                     id: trackId,
                     file: f,
-                    name: f.name.replace(/\.[^/.]+$/, ""),
-                    duration: 0
+                    name: trackName,
+                    duration: 0,
+                    analysisStatus: 'pending'
                 });
             } catch (e) {
                 console.error("Failed to store track in database", e);
@@ -206,7 +259,15 @@ export function useProjectState(showNotification?: (message: string, type?: 'inf
             playlist: [...prev.playlist, ...newTracks],
             currentTrackIndex: prev.playlist.length === 0 ? 0 : prev.currentTrackIndex
         }));
-    }, [setSettings, showNotification]);
+
+        for (const track of newTracks) {
+            void updateTrackAnalysis(
+                track.id,
+                track.file,
+                createTrackAnalysisMetadata(track.file, track.name)
+            );
+        }
+    }, [setSettings, showNotification, updateTrackAnalysis, createTrackAnalysisMetadata]);
 
     const attachLrcToTrack = useCallback(async (index: number, file: File, handleLrcLoadFn: (file: File) => void) => {
         const ext = file.name.split('.').pop()?.toLowerCase();
@@ -216,17 +277,11 @@ export function useProjectState(showNotification?: (message: string, type?: 'inf
             return;
         }
 
-        let trackId: string | null = null;
-        setSettings(prev => {
-            const track = prev.playlist[index];
-            if (track) trackId = track.id;
-            return prev;
-        });
-
-        if (!trackId) return;
+        const track = settings.playlist[index];
+        if (!track) return;
 
         try {
-            await storeFile(`track_lyric_${trackId}`, file);
+            await storeFile(`track_lyric_${track.id}`, file);
         } catch (e) {
             console.error("Failed to store lyric file in database", e);
         }
@@ -243,7 +298,19 @@ export function useProjectState(showNotification?: (message: string, type?: 'inf
             }
             return { ...prev, playlist: newPlaylist };
         });
-    }, []);
+
+        const lyricText = await file.text().catch(() => null);
+        void updateTrackAnalysis(
+            track.id,
+            track.file,
+            {
+                ...createTrackAnalysisMetadata(track.file, track.name),
+                lyric_file_name: file.name,
+                source: 'playlist_queue_lyrics_attach'
+            },
+            lyricText
+        );
+    }, [settings.playlist, showNotification, updateTrackAnalysis, createTrackAnalysisMetadata]);
 
     const removeTrack = useCallback(async (index: number) => {
         let trackIdToRemove: string | null = null;

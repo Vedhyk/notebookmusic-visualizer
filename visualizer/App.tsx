@@ -7,6 +7,9 @@ import { estimateExportLoad } from './lib/export/exportLoadEstimate';
 import { parseLrc } from './lib/utils/lrcParser';
 import { createExportHealthReport } from './lib/export/exportHealthReport';
 import { generateLrcFromAudio } from './lib/services/gemini';
+import { createRemasterActivatedState } from './lib/remaster/remasterActivation';
+import { renderHighEndRemaster } from './lib/remaster/audioRemaster';
+import { remasterTrackOnServer, ServerRemasterError } from './lib/services/remasterTrack';
 
 // Sub-components
 import { AppHeader } from './components/AppHeader';
@@ -25,6 +28,8 @@ export default function App() {
     const [dragActive, setDragActive] = useState(false);
     const [currentView, setCurrentView] = useState<'home' | 'ai-sync'>('home');
     const [activeTab, setActiveTab] = useState<'bg' | 'logo' | 'lyrics' | 'playlist'>('bg');
+    const [activeRemasterTrackId, setActiveRemasterTrackId] = useState<string | null>(null);
+    const [processingRemasterTrackId, setProcessingRemasterTrackId] = useState<string | null>(null);
     const isAdvancingRef = useRef(false);
 
     // 1. Audio Player Hook
@@ -181,6 +186,69 @@ export default function App() {
             return newPlaylist;
         });
     }, [updateSetting]);
+
+    const handleActivateRemaster = useCallback((index: number) => {
+        const track = settings.playlist[index];
+        if (!track) return;
+
+        if (track.analysisStatus === 'pending') {
+            showNotification("Remaster analysis is still processing.", 'info');
+            return;
+        }
+
+        if (!track.analysis) {
+            showNotification(track.analysisError || "No remaster analysis is available for this track.", 'error');
+            return;
+        }
+
+        setSettings(prev => createRemasterActivatedState(prev, track.analysis!));
+        setActiveRemasterTrackId(track.id);
+        showNotification(`Remaster activated for ${track.name}`, 'success');
+    }, [settings.playlist, setSettings, showNotification]);
+
+    const handleReleaseRemaster = useCallback(async (index: number) => {
+        const track = settings.playlist[index];
+        if (!track || processingRemasterTrackId) return;
+
+        if (track.analysisStatus === 'pending') {
+            showNotification("Remaster analysis is still processing.", 'info');
+            return;
+        }
+
+        if (!track.analysis) {
+            showNotification(track.analysisError || "No remaster analysis is available for this track.", 'error');
+            return;
+        }
+
+        setProcessingRemasterTrackId(track.id);
+        try {
+            showNotification(`Rendering high-end remaster for ${track.name}...`, 'info');
+            let result: Awaited<ReturnType<typeof remasterTrackOnServer>> | Awaited<ReturnType<typeof renderHighEndRemaster>>;
+            try {
+                result = await remasterTrackOnServer(track.file, track.analysis);
+            } catch (serverError: any) {
+                if (!(serverError instanceof ServerRemasterError) || serverError.status !== 415) {
+                    throw serverError;
+                }
+                result = await renderHighEndRemaster(track.file, track.analysis);
+            }
+            const url = URL.createObjectURL(result.blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = result.fileName;
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+            window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+            const sampleRateLabel = result.sampleRate ? `${Math.round(result.sampleRate / 100) / 10} kHz` : 'release';
+            showNotification(`Remaster ready: ${sampleRateLabel} / ${result.bitDepth || 24}-bit WAV`, 'success');
+        } catch (error: any) {
+            console.error("Remaster render failed:", error);
+            showNotification(`Remaster render failed: ${error?.message || 'Could not render this track.'}`, 'error');
+        } finally {
+            setProcessingRemasterTrackId(null);
+        }
+    }, [processingRemasterTrackId, settings.playlist, showNotification]);
 
     // Auto Advance logic — guarded against double-fire
     React.useEffect(() => {
@@ -453,6 +521,10 @@ export default function App() {
                                     onAttachLyrics={(index, file) => attachLrcToTrack(index, file, loadLrcFile)}
                                     onGenerateLyrics={handleGenerateLyrics}
                                     onRenameTrack={handleRenameTrack}
+                                    onActivateRemaster={handleActivateRemaster}
+                                    onReleaseRemaster={handleReleaseRemaster}
+                                    activeRemasterTrackId={activeRemasterTrackId}
+                                    processingRemasterTrackId={processingRemasterTrackId}
                                     opacity={settings.playlistParams.opacity}
                                     blur={settings.playlistParams.style === 'sad-style' ? 0 : 4}
                                     fontSize={settings.playlistParams.fontSize}

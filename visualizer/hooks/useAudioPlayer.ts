@@ -6,6 +6,8 @@ export const useAudioPlayer = (showNotification?: (msg: string, type?: any) => v
     const gainNodeRef = useRef<GainNode | null>(null);
     const sourceNodeRef = useRef<AudioBufferSourceNode | null>(null);
     const destNodeRef = useRef<MediaStreamAudioDestinationNode | null>(null);
+    const micSourceRef = useRef<MediaStreamAudioSourceNode | null>(null);
+    const micStreamRef = useRef<MediaStream | null>(null);
 
     const [isPlaying, setIsPlaying] = useState(false);
     const [currentTime, setCurrentTime] = useState(0);
@@ -13,6 +15,7 @@ export const useAudioPlayer = (showNotification?: (msg: string, type?: any) => v
     const [audioBuffer, setAudioBuffer] = useState<AudioBuffer | null>(null);
     const audioBufferRef = useRef<AudioBuffer | null>(null);
     const [hasEnded, setHasEnded] = useState(false);
+    const [usingMic, setUsingMic] = useState(false);
 
     // Track stream state explicitly for consumers
     const [destStream, setDestStream] = useState<MediaStream | null>(null);
@@ -51,6 +54,13 @@ export const useAudioPlayer = (showNotification?: (msg: string, type?: any) => v
 
     const loadAudioFile = useCallback(async (file: File): Promise<AudioBuffer> => {
         setHasEnded(false); // Reset immediately to prevent auto-advance loops in App.tsx
+        if (micStreamRef.current) {
+            micSourceRef.current?.disconnect();
+            micStreamRef.current.getTracks().forEach(track => track.stop());
+            micSourceRef.current = null;
+            micStreamRef.current = null;
+            setUsingMic(false);
+        }
         initAudio();
         const arrayBuffer = await file.arrayBuffer();
         const decodedBuffer = await audioCtxRef.current!.decodeAudioData(arrayBuffer);
@@ -117,6 +127,43 @@ export const useAudioPlayer = (showNotification?: (msg: string, type?: any) => v
         if (!sourceNodeRef.current || !audioCtxRef.current) return;
         try { sourceNodeRef.current.stop(); } catch (e) { }
         pausedAtRef.current = audioCtxRef.current.currentTime - startTimeRef.current;
+        setIsPlaying(false);
+    }, []);
+
+    const startMic = useCallback(async () => {
+        initAudio();
+        if (!navigator.mediaDevices?.getUserMedia || !audioCtxRef.current || !analyserRef.current) {
+            throw new Error("Microphone input is not available in this browser.");
+        }
+
+        if (sourceNodeRef.current) {
+            try { sourceNodeRef.current.stop(); } catch (e) { }
+            sourceNodeRef.current = null;
+        }
+        if (micStreamRef.current) {
+            micSourceRef.current?.disconnect();
+            micStreamRef.current.getTracks().forEach(track => track.stop());
+        }
+
+        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        const source = audioCtxRef.current.createMediaStreamSource(stream);
+        source.connect(analyserRef.current);
+        micStreamRef.current = stream;
+        micSourceRef.current = source;
+        pausedAtRef.current = 0;
+        setCurrentTime(0);
+        setDuration(0);
+        setHasEnded(false);
+        setUsingMic(true);
+        setIsPlaying(true);
+    }, [initAudio]);
+
+    const stopMic = useCallback(() => {
+        micSourceRef.current?.disconnect();
+        micStreamRef.current?.getTracks().forEach(track => track.stop());
+        micSourceRef.current = null;
+        micStreamRef.current = null;
+        setUsingMic(false);
         setIsPlaying(false);
     }, []);
 
@@ -194,6 +241,9 @@ export const useAudioPlayer = (showNotification?: (msg: string, type?: any) => v
         resume,
         play,
         pause,
-        hasEnded
+        hasEnded,
+        usingMic,
+        startMic,
+        stopMic
     };
 };
