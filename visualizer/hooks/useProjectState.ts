@@ -144,7 +144,7 @@ export function useProjectState(showNotification?: (message: string, type?: 'inf
         if (GENRE_PRESETS[genre]) {
             setSettings(prev => ({
                 ...prev,
-                ...GENRE_PRESETS[genre],
+                ...JSON.parse(JSON.stringify(GENRE_PRESETS[genre])),
                 videoSettings: prev.videoSettings,
                 transparentMode: prev.transparentMode
             }));

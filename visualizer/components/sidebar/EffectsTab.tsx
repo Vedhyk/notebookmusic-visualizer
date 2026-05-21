@@ -28,6 +28,8 @@ export function EffectsTab({
                                     onChange={v => updateSetting('layers.orbit.style', v)}
                                 />
                                 <SliderRow label="Density" value={settings.layers.orbit.count} min={10} max={150} step={5} onChange={v => updateSetting('layers.orbit.count', v)} />
+                                <SliderRow label="Ring 1 Distance" value={settings.layers.orbit.radiusScale ?? 1.0} min={0.1} max={3.0} step={0.1} onChange={v => updateSetting('layers.orbit.radiusScale', v)} />
+                                <SliderRow label="Ring 2 Distance" value={settings.layers.orbit.radiusScale2 ?? (settings.layers.orbit.spacing || 1.2)} min={0.1} max={3.0} step={0.1} onChange={v => updateSetting('layers.orbit.radiusScale2', v)} />
                                 <SliderRow label="Rotate Speed" value={settings.layers.orbit.speed} min={-0.05} max={0.05} step={0.001} onChange={v => updateSetting('layers.orbit.speed', v)} />
                                 <SliderRow label="Beat React" value={settings.layers.orbit.beatSync ?? 0.2} min={0} max={2} step={0.05} onChange={v => updateSetting('layers.orbit.beatSync', v)} />
                             </div>

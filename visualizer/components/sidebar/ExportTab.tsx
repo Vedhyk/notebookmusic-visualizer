@@ -59,6 +59,7 @@ export function ExportTab({
     showAdvancedExport,
     setShowAdvancedExport
 }: ExportTabProps) {
+    const [templateKey, setTemplateKey] = React.useState(0);
     const loadTone = {
         idle: 'border-white/10 bg-white/5 text-neutral-400',
         safe: 'border-emerald-500/20 bg-emerald-500/10 text-emerald-200',
@@ -79,6 +80,7 @@ export function ExportTab({
             {/* --- PRESETS --- */}
             <ControlGroup title="Themes & Presets" icon={<LayoutGrid className="w-4 h-4" />}>
                 <Select
+                    key={templateKey}
                     label="Genre Style"
                     value=""
                     options={[
@@ -87,7 +89,12 @@ export function ExportTab({
                         { value: 'Lo-Fi', label: 'Chill Lo-Fi' },
                         { value: 'Rock', label: 'Hyper Metallic' }
                     ]}
-                    onChange={applyPreset}
+                    onChange={(v) => {
+                        if (v) {
+                            applyPreset(v);
+                            setTemplateKey(k => k + 1);
+                        }
+                    }}
                 />
 
                 <div className="mt-4 pt-4 border-t border-white/5 animate-in fade-in duration-300">

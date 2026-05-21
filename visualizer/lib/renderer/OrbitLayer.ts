@@ -41,7 +41,7 @@ export class OrbitLayer implements VisualizerLayer {
                 const angle = (i / count1) * totalAngle;
                 const spiralOffset = isSpiral ? (i * 2 * settings.vizSettings.globalScale) : 0;
                 const boost = (frequencyData[i * 2] / 255) * 100 * intensity * settings.layers.orbit.length * orbitSensitivity;
-                const rStart = dynamicRadius + spiralOffset;
+                const rStart = (dynamicRadius * (settings.layers.orbit.radiusScale ?? 1.0)) + spiralOffset;
                 const rEnd = rStart + boost + (settings.layers.orbit.dotSize * 2);
 
                 ctx.moveTo(Math.cos(angle) * rStart, Math.sin(angle) * rStart);
@@ -73,10 +73,10 @@ export class OrbitLayer implements VisualizerLayer {
         for (let i = 0; i < count2; i++) {
             const angle = (i / count2) * totalAngle2;
             const boost = (frequencyData[i + 100] / 255) * 100 * intensity * (settings.layers.orbit.color2Length || 1.0) * orbitSensitivity;
-            const spacing = settings.layers.orbit.spacing || 1.2;
+            const radius2 = settings.layers.orbit.radiusScale2 ?? (settings.layers.orbit.spacing || 1.2);
             const spiralOffset = isSpiral ? (i * 2.5 * settings.vizSettings.globalScale) : 0;
 
-            const rStart = (dynamicRadius * spacing) + spiralOffset;
+            const rStart = (dynamicRadius * radius2) + spiralOffset;
             const rEnd = rStart + boost + (width2 * 2);
 
             ctx.moveTo(Math.cos(angle) * rStart, Math.sin(angle) * rStart);

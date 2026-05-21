@@ -71,6 +71,8 @@ export interface LayerOrbit {
   length: number;
   speed: number;
   spacing: number;
+  radiusScale: number;
+  radiusScale2: number;
   color2Length: number;
   color2Width: number;
   sensitivity: number;
