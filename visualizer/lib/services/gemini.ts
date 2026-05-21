@@ -76,14 +76,14 @@ async function retryWithBackoff<T>(
 export const generateLrcFromAudio = async (
     base64Audio: string,
     mimeType: string,
-    isWordByWord: boolean = false
+    syncMode: 'auto' | 'karaoke' | 1 | 2 | 3 = 'auto'
 ): Promise<LrcGenerationResult> => {
     const prompt = `
       Listen to this audio track carefully. 
       Your task is to transcribe the lyrics and format them strictly as an LRC file.
       
       Rules:
-      ${isWordByWord
+      ${syncMode === 'karaoke'
             ? `1. ENABLE KARAOKE MODE (Word-level timestamps). 
            Format each line as: [mm:ss.xx] Word1 <mm:ss.xx> Word2 <mm:ss.xx> Word3
            - The line must start with a standard timestamp [mm:ss.xx] indicating the start of the first word.
@@ -96,6 +96,10 @@ export const generateLrcFromAudio = async (
       3. Do NOT include any markdown code blocks (like \`\`\`), explanation, or conversational text. Return ONLY the raw LRC content.
       4. Try to identify the Artist and Title if possible and include them in the standard LRC tags [ar:Artist] and [ti:Title] at the top.
       5. If the audio is in a language other than English (e.g., Khmer, Spanish), transcribe it in the original language.
+      ${typeof syncMode === 'number'
+            ? `6. CRITICAL FORMATTING: Output exactly ${syncMode} word(s) per timestamp line. Do NOT combine long sentences into one line. Break them into lines of exactly ${syncMode} word(s).`
+            : ``
+        }
     `;
 
     try {

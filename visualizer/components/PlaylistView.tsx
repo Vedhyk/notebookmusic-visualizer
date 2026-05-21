@@ -9,7 +9,7 @@ interface PlaylistViewProps {
     onRemoveTrack: (index: number) => void;
     onReorderPlaylist: (fromIndex: number, toIndex: number) => void;
     onAttachLyrics: (index: number, file: File) => void;
-    onGenerateLyrics?: (index: number) => Promise<void>;
+    onGenerateLyrics?: (index: number, syncMode?: 'auto' | 'karaoke' | 1 | 2 | 3) => Promise<void>;
     isTransparent?: boolean;
     opacity?: number;
     blur?: number;
@@ -29,6 +29,9 @@ export const PlaylistView: React.FC<PlaylistViewProps> = ({
     const [processingTracks, setProcessingTracks] = useState<Set<number>>(new Set());
     const [isBatchSyncing, setIsBatchSyncing] = useState(false);
     const [batchQueue, setBatchQueue] = useState<number[]>([]);
+    
+    // AI Sync Mode
+    const [syncMode, setSyncMode] = useState<'auto' | 'karaoke' | 1 | 2 | 3>('auto');
 
     // Process batch sync queue
     useEffect(() => {
@@ -52,7 +55,7 @@ export const PlaylistView: React.FC<PlaylistViewProps> = ({
             });
 
             try {
-                await onGenerateLyrics(currentIdx);
+                await onGenerateLyrics(currentIdx, syncMode);
             } catch (error) {
                 console.error("Batch sync error for index", currentIdx, error);
             } finally {
@@ -104,7 +107,7 @@ export const PlaylistView: React.FC<PlaylistViewProps> = ({
         });
 
         try {
-            await onGenerateLyrics(index);
+            await onGenerateLyrics(index, syncMode);
         } catch (error) {
             console.error("Single sync error", error);
         } finally {
@@ -216,21 +219,37 @@ export const PlaylistView: React.FC<PlaylistViewProps> = ({
                     </div>
                 </div>
                 {onGenerateLyrics && (
-                    <button
-                        onClick={handleBatchSync}
-                        disabled={isBatchSyncing}
-                        className={`text-[10px] font-bold px-3 py-1.5 rounded-lg border flex items-center gap-1.5 transition-colors ${
-                            isBatchSyncing 
-                            ? 'bg-white/5 border-white/10 text-white/50 cursor-not-allowed'
-                            : 'bg-fuchsia-500/10 border-fuchsia-500/20 text-fuchsia-400 hover:bg-fuchsia-500/20 hover:text-fuchsia-300'
-                        }`}
-                    >
-                        {isBatchSyncing ? (
-                            <><Loader2Icon className="w-3.5 h-3.5 animate-spin" /> SYNCING ({batchQueue.length})</>
-                        ) : (
-                            <><SparklesIcon className="w-3.5 h-3.5" /> BATCH AI SYNC</>
-                        )}
-                    </button>
+                    <div className="flex items-center gap-2">
+                        <select
+                            value={syncMode}
+                            onChange={(e) => {
+                                const val = e.target.value;
+                                setSyncMode(val === '1' || val === '2' || val === '3' ? Number(val) as any : val as any);
+                            }}
+                            className="bg-[#2a2638] text-[10px] font-bold text-white px-2 py-1.5 rounded-lg border border-white/10 outline-none hover:border-white/20 transition-colors"
+                        >
+                            <option value="auto">Auto (Line)</option>
+                            <option value="karaoke">Karaoke (Word-level)</option>
+                            <option value="1">1 Word / Line</option>
+                            <option value="2">2 Words / Line</option>
+                            <option value="3">3 Words / Line</option>
+                        </select>
+                        <button
+                            onClick={handleBatchSync}
+                            disabled={isBatchSyncing}
+                            className={`text-[10px] font-bold px-3 py-1.5 rounded-lg border flex items-center gap-1.5 transition-colors ${
+                                isBatchSyncing 
+                                ? 'bg-white/5 border-white/10 text-white/50 cursor-not-allowed'
+                                : 'bg-fuchsia-500/10 border-fuchsia-500/20 text-fuchsia-400 hover:bg-fuchsia-500/20 hover:text-fuchsia-300'
+                            }`}
+                        >
+                            {isBatchSyncing ? (
+                                <><Loader2Icon className="w-3.5 h-3.5 animate-spin" /> SYNCING ({batchQueue.length})</>
+                            ) : (
+                                <><SparklesIcon className="w-3.5 h-3.5" /> BATCH AI SYNC</>
+                            )}
+                        </button>
+                    </div>
                 )}
             </div>
 

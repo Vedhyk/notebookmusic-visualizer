@@ -139,7 +139,7 @@ export default function App() {
         }
     }, [settings.playlist, updateSetting, loadAudioFile, loadLrcFile, setLyrics, play, showNotification]);
 
-    const handleGenerateLyrics = useCallback(async (index: number) => {
+    const handleGenerateLyrics = useCallback(async (index: number, syncMode: 'auto' | 'karaoke' | 1 | 2 | 3 = 'auto') => {
         const track = settings.playlist[index];
         if (!track) return;
         
@@ -151,7 +151,7 @@ export default function App() {
                 reader.onerror = error => reject(error);
             });
 
-            const result = await generateLrcFromAudio(base64, track.file.type || 'audio/mp3', false);
+            const result = await generateLrcFromAudio(base64, track.file.type || 'audio/mp3', syncMode);
             const lrcFile = new File([result.lrcContent], `${track.name}.lrc`, { type: 'text/plain' });
             
             await attachLrcToTrack(index, lrcFile, loadLrcFile);
