@@ -6,7 +6,7 @@ export class PlaylistLayer implements VisualizerLayer {
         const { ctx, W, H, frequencyData } = rctx;
         const { playlist, playlistParams } = settings;
         
-        if (!playlistParams || !playlistParams.showOnCanvas || playlist.length === 0) return;
+        if (!playlistParams || !playlistParams.showOnCanvas || playlist.length <= 1) return;
 
         if (playlistParams.style === 'bottom-bar') {
             this.renderBottomBarPlaylist(ctx, W, H, settings, frequencyData);
