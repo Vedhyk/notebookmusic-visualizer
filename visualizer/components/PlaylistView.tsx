@@ -1,5 +1,6 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { Track } from '../types';
+import { SparklesIcon, Loader2Icon } from './lyricsync/Icons';
 
 interface PlaylistViewProps {
     tracks: Track[];
@@ -8,6 +9,7 @@ interface PlaylistViewProps {
     onRemoveTrack: (index: number) => void;
     onReorderPlaylist: (fromIndex: number, toIndex: number) => void;
     onAttachLyrics: (index: number, file: File) => void;
+    onGenerateLyrics?: (index: number) => Promise<void>;
     isTransparent?: boolean;
     opacity?: number;
     blur?: number;
@@ -16,12 +18,103 @@ interface PlaylistViewProps {
 }
 
 export const PlaylistView: React.FC<PlaylistViewProps> = ({
-    tracks, currentIndex, onPlayTrack, onRemoveTrack, onReorderPlaylist, onAttachLyrics,
+    tracks, currentIndex, onPlayTrack, onRemoveTrack, onReorderPlaylist, onAttachLyrics, onGenerateLyrics,
     isTransparent, opacity = 0.6, blur = 4, fontSize = 14, fontFamily = "'Montserrat', sans-serif"
 }) => {
     const [draggedIndex, setDraggedIndex] = useState<number | null>(null);
-    const fileInputRef = React.useRef<HTMLInputElement>(null);
+    const fileInputRef = useRef<HTMLInputElement>(null);
     const [targetTrackIndex, setTargetTrackIndex] = useState<number>(-1);
+
+    // AI Sync state
+    const [processingTracks, setProcessingTracks] = useState<Set<number>>(new Set());
+    const [isBatchSyncing, setIsBatchSyncing] = useState(false);
+    const [batchQueue, setBatchQueue] = useState<number[]>([]);
+
+    // Process batch sync queue
+    useEffect(() => {
+        if (!isBatchSyncing || batchQueue.length === 0 || !onGenerateLyrics) return;
+        
+        const currentIdx = batchQueue[0];
+        
+        // Skip if already has lyrics or is already processing
+        if (tracks[currentIdx]?.lyricFile || processingTracks.has(currentIdx)) {
+            setBatchQueue(prev => prev.slice(1));
+            return;
+        }
+
+        let isCancelled = false;
+
+        const processNext = async () => {
+            setProcessingTracks(prev => {
+                const newSet = new Set(prev);
+                newSet.add(currentIdx);
+                return newSet;
+            });
+
+            try {
+                await onGenerateLyrics(currentIdx);
+            } catch (error) {
+                console.error("Batch sync error for index", currentIdx, error);
+            } finally {
+                if (!isCancelled) {
+                    setProcessingTracks(prev => {
+                        const newSet = new Set(prev);
+                        newSet.delete(currentIdx);
+                        return newSet;
+                    });
+                    setBatchQueue(prev => prev.slice(1));
+                }
+            }
+        };
+
+        processNext();
+
+        return () => {
+            isCancelled = true;
+        };
+    }, [batchQueue, isBatchSyncing, onGenerateLyrics, tracks, processingTracks]);
+
+    useEffect(() => {
+        if (isBatchSyncing && batchQueue.length === 0) {
+            setIsBatchSyncing(false);
+        }
+    }, [batchQueue, isBatchSyncing]);
+
+    const handleBatchSync = () => {
+        // Find all tracks without lyrics
+        const tracksToSync = tracks
+            .map((t, i) => (!t.lyricFile ? i : -1))
+            .filter(i => i !== -1);
+            
+        if (tracksToSync.length > 0) {
+            setBatchQueue(tracksToSync);
+            setIsBatchSyncing(true);
+        }
+    };
+
+    const handleSingleSync = async (e: React.MouseEvent, index: number) => {
+        e.preventDefault();
+        e.stopPropagation();
+        if (!onGenerateLyrics || processingTracks.has(index)) return;
+
+        setProcessingTracks(prev => {
+            const newSet = new Set(prev);
+            newSet.add(index);
+            return newSet;
+        });
+
+        try {
+            await onGenerateLyrics(index);
+        } catch (error) {
+            console.error("Single sync error", error);
+        } finally {
+            setProcessingTracks(prev => {
+                const newSet = new Set(prev);
+                newSet.delete(index);
+                return newSet;
+            });
+        }
+    };
 
     // If no tracks, we don't need to render anything
     if (tracks.length === 0) return null;
@@ -122,6 +215,23 @@ export const PlaylistView: React.FC<PlaylistViewProps> = ({
                         <p className="text-[9px] text-neutral-500 font-bold uppercase tracking-widest">{tracks.length} Tracks Loaded</p>
                     </div>
                 </div>
+                {onGenerateLyrics && (
+                    <button
+                        onClick={handleBatchSync}
+                        disabled={isBatchSyncing}
+                        className={`text-[10px] font-bold px-3 py-1.5 rounded-lg border flex items-center gap-1.5 transition-colors ${
+                            isBatchSyncing 
+                            ? 'bg-white/5 border-white/10 text-white/50 cursor-not-allowed'
+                            : 'bg-fuchsia-500/10 border-fuchsia-500/20 text-fuchsia-400 hover:bg-fuchsia-500/20 hover:text-fuchsia-300'
+                        }`}
+                    >
+                        {isBatchSyncing ? (
+                            <><Loader2Icon className="w-3.5 h-3.5 animate-spin" /> SYNCING ({batchQueue.length})</>
+                        ) : (
+                            <><SparklesIcon className="w-3.5 h-3.5" /> BATCH AI SYNC</>
+                        )}
+                    </button>
+                )}
             </div>
 
             <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar p-3">
@@ -203,6 +313,20 @@ export const PlaylistView: React.FC<PlaylistViewProps> = ({
                                     >
                                         <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline><line x1="16" y1="13" x2="8" y2="13"></line><line x1="16" y1="17" x2="8" y2="17"></line><polyline points="10 9 9 9 8 9"></polyline></svg>
                                     </button>
+                                    {onGenerateLyrics && (
+                                        <button
+                                            onClick={(e) => handleSingleSync(e, i)}
+                                            disabled={processingTracks.has(i)}
+                                            className={`p-1.5 hover:bg-white/10 rounded ${processingTracks.has(i) ? 'text-fuchsia-400' : 'text-neutral-400 hover:text-white'}`}
+                                            title="AI Sync Lyrics"
+                                        >
+                                            {processingTracks.has(i) ? (
+                                                <Loader2Icon className="w-3.5 h-3.5 animate-spin" />
+                                            ) : (
+                                                <SparklesIcon className="w-3.5 h-3.5" />
+                                            )}
+                                        </button>
+                                    )}
                                     <button
                                         onClick={(e) => remove(e, i)}
                                         className="p-1.5 text-neutral-400 hover:text-red-400 hover:bg-white/10 rounded"

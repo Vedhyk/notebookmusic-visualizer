@@ -6,6 +6,7 @@ import { EXPORT_PRESETS, FORMATS } from './constants';
 import { estimateExportLoad } from './lib/export/exportLoadEstimate';
 import { parseLrc } from './lib/utils/lrcParser';
 import { createExportHealthReport } from './lib/export/exportHealthReport';
+import { generateLrcFromAudio } from './lib/services/gemini';
 
 // Sub-components
 import { AppHeader } from './components/AppHeader';
@@ -137,6 +138,30 @@ export default function App() {
             showNotification("Failed to load track.", 'error');
         }
     }, [settings.playlist, updateSetting, loadAudioFile, loadLrcFile, setLyrics, play, showNotification]);
+
+    const handleGenerateLyrics = useCallback(async (index: number) => {
+        const track = settings.playlist[index];
+        if (!track) return;
+        
+        try {
+            const reader = new FileReader();
+            const base64 = await new Promise<string>((resolve, reject) => {
+                reader.readAsDataURL(track.file);
+                reader.onload = () => resolve((reader.result as string).split(',')[1]);
+                reader.onerror = error => reject(error);
+            });
+
+            const result = await generateLrcFromAudio(base64, track.file.type || 'audio/mp3', false);
+            const lrcFile = new File([result.lrcContent], `${track.name}.lrc`, { type: 'text/plain' });
+            
+            await attachLrcToTrack(index, lrcFile, loadLrcFile);
+            showNotification(`Lyrics generated for ${track.name}`, 'success');
+        } catch (error: any) {
+            console.error("AI Sync failed:", error);
+            showNotification(`AI Sync failed: ${error.message}`, 'error');
+            throw error; // Re-throw so PlaylistView can handle the error state
+        }
+    }, [settings.playlist, attachLrcToTrack, loadLrcFile, showNotification]);
 
     // Auto Advance logic — guarded against double-fire
     React.useEffect(() => {
@@ -407,6 +432,7 @@ export default function App() {
                                     onRemoveTrack={removeTrack}
                                     onReorderPlaylist={reorderPlaylist}
                                     onAttachLyrics={(index, file) => attachLrcToTrack(index, file, loadLrcFile)}
+                                    onGenerateLyrics={handleGenerateLyrics}
                                     opacity={settings.playlistParams.opacity}
                                     blur={settings.playlistParams.style === 'sad-style' ? 0 : 4}
                                     fontSize={settings.playlistParams.fontSize}
