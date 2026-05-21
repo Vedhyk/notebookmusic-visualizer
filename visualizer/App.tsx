@@ -4,6 +4,7 @@ import { useAudioPlayer } from './hooks/useAudioPlayer';
 import { useExportService } from './hooks/useExportService';
 import { EXPORT_PRESETS, FORMATS } from './constants';
 import { estimateExportLoad } from './lib/export/exportLoadEstimate';
+import { createExportHealthReport } from './lib/export/exportHealthReport';
 
 // Sub-components
 import { AppHeader } from './components/AppHeader';
@@ -266,6 +267,7 @@ export default function App() {
         format: FORMATS[settings.currentFormat],
         videoSettings: settings.videoSettings
     }), [duration, settings.currentFormat, settings.videoSettings]);
+    const exportHealthReport = useMemo(() => createExportHealthReport(settings, exportLoadEstimate), [settings, exportLoadEstimate]);
 
     const applyExportPresetById = useCallback((id: string) => {
         setExportPreset(id);
@@ -274,9 +276,9 @@ export default function App() {
     }, [setExportPreset, settings.videoSettings, updateSetting]);
 
     const handleExportClick = useCallback(() => {
-        if (settings.videoSettings.renderMode === 'offline' && exportLoadEstimate.recommendPresetId) {
+        if (settings.videoSettings.renderMode === 'offline' && exportLoadEstimate.recommendPresetId && exportHealthReport.shouldConfirmBeforeExport) {
             const shouldApplySafePreset = window.confirm(
-                `${exportLoadEstimate.summary}\n${exportLoadEstimate.detail}\n\nOK: switch to 1h M1 Safe preset\nCancel: export anyway`
+                `${exportLoadEstimate.summary}\n${exportLoadEstimate.detail}\nEstimated file: ${exportHealthReport.estimatedFileSizeLabel}\nEstimated render time: ${exportHealthReport.estimatedRenderTimeLabel}\n\nOK: switch to Long Video M1 Safe preset\nCancel: export anyway`
             );
 
             if (shouldApplySafePreset) {
@@ -290,7 +292,7 @@ export default function App() {
         } else {
             startRender();
         }
-    }, [applyExportPresetById, exportLoadEstimate, settings.videoSettings.renderMode, startOfflineRender, startRender]);
+    }, [applyExportPresetById, exportHealthReport, exportLoadEstimate, settings.videoSettings.renderMode, startOfflineRender, startRender]);
 
     return (
         <div
@@ -386,6 +388,7 @@ export default function App() {
                             applyExportPreset={applyExportPresetById}
                             exportPreset={exportPreset}
                             exportLoadEstimate={exportLoadEstimate}
+                            exportHealthReport={exportHealthReport}
                             showAdvancedExport={showAdvancedExport}
                             setShowAdvancedExport={setShowAdvancedExport}
                         />

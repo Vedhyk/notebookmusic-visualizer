@@ -214,4 +214,15 @@ describe('App export flow', () => {
         expect(workerInstances[0].messages[initIndex].payload.fileStream).toBeUndefined();
         expect(workerInstances[0].transfers[initIndex]).not.toContain(fileStreamMock);
     });
+
+    it('shows export health estimates in the render panel', async () => {
+        render(<App />);
+
+        fireEvent.click(screen.getByText('Render Video'));
+
+        expect(await screen.findByText('Export Health')).toBeInTheDocument();
+        expect(screen.getByText('File Size')).toBeInTheDocument();
+        expect(screen.getByText('Render Time')).toBeInTheDocument();
+        expect(screen.getByText('Load a track before exporting.')).toBeInTheDocument();
+    });
 });

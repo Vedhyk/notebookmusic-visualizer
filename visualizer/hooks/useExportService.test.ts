@@ -56,6 +56,7 @@ describe('useExportService', () => {
 
     beforeEach(() => {
         vi.clearAllMocks();
+        localStorage.clear();
         workerInstances.length = 0;
         autoAcknowledgeFrames = true;
         fileStreamMock = {
@@ -156,6 +157,33 @@ describe('useExportService', () => {
 
         expect(workerInstances).toHaveLength(1);
         expect(workerInstances[0].messages.some(message => message.type === 'INIT')).toBe(true);
+    });
+
+    it('persists a diagnostic report after successful offline export', async () => {
+        const settings = {
+            ...DEFAULT_STATE,
+            videoSettings: {
+                ...DEFAULT_STATE.videoSettings,
+                fps: 1,
+                renderMode: 'offline' as const,
+            }
+        };
+        const { result } = renderHook(() => useExportService({ ...mockProps, settings } as any));
+
+        await act(async () => {
+            await result.current.startOfflineRender();
+        });
+
+        const report = JSON.parse(localStorage.getItem('notebookmusic:lastOfflineExportReport') || '{}');
+        expect(report).toMatchObject({
+            status: 'success',
+            fps: 1,
+            width: 1920,
+            height: 1080,
+            totalFrames: 1,
+            renderMode: 'offline',
+        });
+        expect(report.createdAt).toEqual(expect.any(String));
     });
 
     it('keeps the selected file stream on the main thread during offline initialization', async () => {

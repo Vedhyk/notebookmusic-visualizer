@@ -85,6 +85,34 @@ export function useExportService({
     const offlineWriteBridgeRef = useRef<Mp4WriteBridge | null>(null);
     const offlineRenderCancelledRef = useRef(false);
 
+    const persistOfflineExportReport = (
+        status: 'success' | 'error' | 'cancelled',
+        details: {
+            width: number;
+            height: number;
+            fps: number;
+            duration: number;
+            totalFrames: number;
+            error?: string;
+        }
+    ) => {
+        try {
+            localStorage.setItem('notebookmusic:lastOfflineExportReport', JSON.stringify({
+                status,
+                createdAt: new Date().toISOString(),
+                width: details.width,
+                height: details.height,
+                fps: details.fps,
+                duration: details.duration,
+                totalFrames: details.totalFrames,
+                renderMode: settings.videoSettings.renderMode,
+                codec: settings.videoSettings.codec,
+                bitrate: settings.videoSettings.bitrate,
+                error: details.error
+            }));
+        } catch (_) { }
+    };
+
     const loadFfmpeg = async () => {
         try {
             const ffmpeg = new FFmpeg();
@@ -365,9 +393,11 @@ export function useExportService({
                     try {
                         await offlineWriteBridgeRef.current?.close();
                         offlineWriteBridgeRef.current = null;
+                        persistOfflineExportReport('success', { width, height, fps, duration, totalFrames });
                         alert('Video saved successfully! ✅');
                     } catch (error) {
                         console.error("MP4 file close failed:", error);
+                        persistOfflineExportReport('error', { width, height, fps, duration, totalFrames, error: String(error) });
                         alert("Export Error: Failed to finalize the MP4 file on disk.");
                         try {
                             await offlineWriteBridgeRef.current?.abort();
@@ -381,6 +411,7 @@ export function useExportService({
                     setIsRendering(false);
                     finishRender?.();
                 } else if (e.data.type === 'CANCELLED') {
+                    persistOfflineExportReport('cancelled', { width, height, fps, duration, totalFrames });
                     try {
                         await offlineWriteBridgeRef.current?.abort();
                     } catch (_) { }
@@ -391,6 +422,7 @@ export function useExportService({
                 } else if (e.data.type === 'ERROR') {
                     console.error("Worker error:", e.data.error);
 
+                    persistOfflineExportReport('error', { width, height, fps, duration, totalFrames, error: e.data.error });
                     alert("Export Error: " + e.data.error);
                     try {
                         await offlineWriteBridgeRef.current?.abort();
@@ -590,6 +622,18 @@ export function useExportService({
 
         } catch (error) {
             console.error('Offline render failed:', error);
+            const width = canvasRef.current?.width || 0;
+            const height = canvasRef.current?.height || 0;
+            const fps = settings.videoSettings.fps || 0;
+            const duration = audioBuffer?.duration || 0;
+            persistOfflineExportReport('error', {
+                width,
+                height,
+                fps,
+                duration,
+                totalFrames: duration && fps ? Math.ceil(duration * fps) : 0,
+                error: String(error)
+            });
             alert('Offline rendering failed: ' + error);
             setOfflineRenderProgress(null);
             setIsRendering(false);

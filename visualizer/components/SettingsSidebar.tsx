@@ -1,6 +1,7 @@
 import React from 'react';
 import { AppState, TabName, Preset } from '../types';
 import { ExportLoadEstimate } from '../lib/export/exportLoadEstimate';
+import { ExportHealthReport } from '../lib/export/exportHealthReport';
 import { ControlGroup, SliderRow, ColorInput, Toggle, Select, Button, FileButton, Label } from './ui/UIComponents';
 import {
     LayoutGrid,
@@ -59,6 +60,7 @@ interface SettingsSidebarProps {
     applyExportPreset: (id: string) => void;
     exportPreset: string;
     exportLoadEstimate: ExportLoadEstimate;
+    exportHealthReport: ExportHealthReport;
     showAdvancedExport: boolean;
     setShowAdvancedExport: (val: boolean) => void;
 }
@@ -88,6 +90,7 @@ export function SettingsSidebar({
     applyExportPreset,
     exportPreset,
     exportLoadEstimate,
+    exportHealthReport,
     showAdvancedExport,
     setShowAdvancedExport
 }: SettingsSidebarProps) {
@@ -514,9 +517,33 @@ export function SettingsSidebar({
                                     onClick={() => applyExportPreset(exportLoadEstimate.recommendPresetId!)}
                                     className="mt-3 w-full rounded-lg border border-white/10 bg-white/10 px-3 py-2 text-[10px] font-black uppercase tracking-widest text-white hover:border-white/20 hover:bg-white/20 transition-all"
                                 >
-                                    Apply 1h M1 Safe
+                                    Apply Long Video M1 Safe
                                 </button>
                             )}
+                        </div>
+                        <div className="rounded-xl border border-white/10 bg-black/20 px-3.5 py-3">
+                            <div className="flex items-center justify-between gap-3">
+                                <div className="text-[10px] font-black uppercase tracking-widest text-neutral-400">Export Health</div>
+                                <span className="rounded-md bg-white/10 px-2 py-1 text-[9px] font-black uppercase tracking-widest text-white">
+                                    {exportHealthReport.status}
+                                </span>
+                            </div>
+                            <div className="mt-3 grid grid-cols-2 gap-2">
+                                {exportHealthReport.items.map(item => (
+                                    <div key={item.label} className="rounded-lg bg-white/5 px-2.5 py-2">
+                                        <div className="text-[9px] font-bold uppercase tracking-widest text-neutral-500">{item.label}</div>
+                                        <div className="mt-1 text-[11px] font-bold text-white">{item.value}</div>
+                                    </div>
+                                ))}
+                            </div>
+                            {exportHealthReport.bottlenecks.length > 0 && (
+                                <div className="mt-3 space-y-1">
+                                    {exportHealthReport.bottlenecks.slice(0, 3).map(item => (
+                                        <div key={item} className="text-[10px] leading-relaxed text-neutral-400">- {item}</div>
+                                    ))}
+                                </div>
+                            )}
+                            <p className="mt-3 text-[10px] leading-relaxed text-neutral-300">{exportHealthReport.recommendation}</p>
                         </div>
                     </div>
 

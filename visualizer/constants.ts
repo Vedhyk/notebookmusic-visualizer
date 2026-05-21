@@ -56,12 +56,12 @@ export const PROFILE_OPTIONS = [
 ];
 
 export const EXPORT_PRESETS: Record<string, { label: string, desc: string, settings: Partial<AppState['videoSettings']> }> = {
-  'm1safe': { label: '1h M1 Safe', desc: '720p 30fps stable long export', settings: { fps: 30, bitrate: 5, resolutionScale: 0.667, preset: 'ultrafast', crf: 30, renderMode: 'offline' } },
-  '1080p60': { label: '1080p 60fps', desc: 'High Quality', settings: { fps: 60, bitrate: 12, resolutionScale: 1.0, preset: 'fast', crf: 23 } },
-  '1080p30': { label: '1080p 30fps', desc: 'Standard', settings: { fps: 30, bitrate: 8, resolutionScale: 1.0, preset: 'medium', crf: 26 } },
-  '720p60': { label: '720p 60fps', desc: 'Fast Render', settings: { fps: 60, bitrate: 8, resolutionScale: 0.667, preset: 'veryfast', crf: 28 } },
-  '720p30': { label: '720p 30fps', desc: 'Draft', settings: { fps: 30, bitrate: 4, resolutionScale: 0.667, preset: 'ultrafast', crf: 30 } },
-  '4k60': { label: '4K 60fps', desc: 'Ultra Quality', settings: { fps: 60, bitrate: 40, resolutionScale: 2.0, preset: 'slow', crf: 18 } }
+  'm1safe': { label: 'Long Video M1 Safe', desc: '720p 30fps for 30-60 min exports', settings: { fps: 30, bitrate: 5, resolutionScale: 0.667, preset: 'ultrafast', crf: 30, renderMode: 'offline' } },
+  '1080p60': { label: 'High FPS Short Clip', desc: '1080p 60fps for short songs', settings: { fps: 60, bitrate: 12, resolutionScale: 1.0, preset: 'fast', crf: 23 } },
+  '1080p30': { label: 'YouTube 1080p', desc: '1080p 30fps balanced upload', settings: { fps: 30, bitrate: 8, resolutionScale: 1.0, preset: 'medium', crf: 26 } },
+  '720p60': { label: 'Smooth 720p Clip', desc: '720p 60fps lighter high motion', settings: { fps: 60, bitrate: 8, resolutionScale: 0.667, preset: 'veryfast', crf: 28 } },
+  '720p30': { label: 'Fast Preview', desc: '720p 30fps quick export check', settings: { fps: 30, bitrate: 4, resolutionScale: 0.667, preset: 'ultrafast', crf: 30 } },
+  '4k60': { label: 'Extreme 4K Test', desc: 'Very heavy, short clips only', settings: { fps: 60, bitrate: 40, resolutionScale: 2.0, preset: 'slow', crf: 18 } }
 };
 
 export const DEFAULT_STATE: AppState = {

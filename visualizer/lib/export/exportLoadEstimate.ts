@@ -69,8 +69,8 @@ export function estimateExportLoad(input: ExportLoadEstimateInput): ExportLoadEs
     const detail = risk === 'safe'
         ? `Estimated ${gigapixelsTotal.toFixed(1)} GPx render load. This is inside the long-export target for MacBook Air M1.`
         : risk === 'caution'
-            ? `Estimated ${gigapixelsTotal.toFixed(1)} GPx render load at ${fps} fps. Short exports can continue; use 1h M1 Safe for long videos.`
-            : `Estimated ${gigapixelsTotal.toFixed(1)} GPx render load at ${fps} fps. Switch to 1h M1 Safe before long exports.`;
+            ? `Estimated ${gigapixelsTotal.toFixed(1)} GPx render load at ${fps} fps. Short exports can continue; use Long Video M1 Safe for long videos.`
+            : `Estimated ${gigapixelsTotal.toFixed(1)} GPx render load at ${fps} fps. Switch to Long Video M1 Safe before long exports.`;
 
     return {
         risk,
