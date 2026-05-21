@@ -457,6 +457,7 @@ export default function App() {
                                     blur={settings.playlistParams.style === 'sad-style' ? 0 : 4}
                                     fontSize={settings.playlistParams.fontSize}
                                     fontFamily={settings.playlistParams.style === 'sad-style' ? "'Montserrat', sans-serif" : "'Roboto', sans-serif"}
+                                    activeIndicatorScale={settings.playlistParams.activeIndicatorScale || 1.0}
                                 />
                             </div>
                         )}

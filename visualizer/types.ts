@@ -188,6 +188,7 @@ export interface PlaylistParams {
   backgroundRadius?: number;
   backgroundPadding?: number;
   activeIndicator?: 'eq' | 'arrow' | 'note' | 'color';
+  activeIndicatorScale?: number;
 }
 
 export interface AppState {

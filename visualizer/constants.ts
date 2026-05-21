@@ -135,7 +135,8 @@ export const DEFAULT_STATE: AppState = {
     backgroundOpacity: 0.5,
     backgroundRadius: 10,
     backgroundPadding: 20,
-    activeIndicator: 'eq'
+    activeIndicator: 'eq',
+    activeIndicatorScale: 1.0
   }
 };
 

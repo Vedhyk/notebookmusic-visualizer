@@ -492,6 +492,14 @@ export function CompositionTab({
                                         onChange={v => updateSetting('playlistParams.activeIndicator', v)}
                                     />
                                     <SliderRow
+                                        label="Indicator Scale"
+                                        value={settings.playlistParams.activeIndicatorScale || 1.0}
+                                        min={0.5}
+                                        max={3}
+                                        step={0.1}
+                                        onChange={v => updateSetting('playlistParams.activeIndicatorScale', v)}
+                                    />
+                                    <SliderRow
                                         label="Item Spacing"
                                         value={settings.playlistParams.itemSpacing || 0}
                                         min={0}

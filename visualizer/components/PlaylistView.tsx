@@ -16,11 +16,12 @@ interface PlaylistViewProps {
     blur?: number;
     fontSize?: number;
     fontFamily?: string;
+    activeIndicatorScale?: number;
 }
 
 export const PlaylistView: React.FC<PlaylistViewProps> = ({
     tracks, currentIndex, onPlayTrack, onRemoveTrack, onReorderPlaylist, onAttachLyrics, onRenameTrack, onGenerateLyrics,
-    isTransparent, opacity = 0.6, blur = 4, fontSize = 14, fontFamily = "'Montserrat', sans-serif"
+    isTransparent, opacity = 0.6, blur = 4, fontSize = 14, fontFamily = "'Montserrat', sans-serif", activeIndicatorScale = 1.0
 }) => {
     const [draggedIndex, setDraggedIndex] = useState<number | null>(null);
     const fileInputRef = useRef<HTMLInputElement>(null);
@@ -301,7 +302,7 @@ export const PlaylistView: React.FC<PlaylistViewProps> = ({
                                 {/* Active Indicator / Number */}
                                 <div className="min-w-[24px] flex justify-center shrink-0">
                                     {isActive ? (
-                                        <div className="flex items-end gap-[1px] h-3 w-3.5 pb-0.5" style={{ transform: `scale(${fontSize / 14})`, transformOrigin: 'bottom' }}>
+                                        <div className="flex items-end gap-[1px] h-3 w-3.5 pb-0.5" style={{ transform: `scale(${(fontSize / 14) * activeIndicatorScale})`, transformOrigin: 'bottom' }}>
                                             <div className="w-0.5 bg-fuchsia-400 rounded-t-[1px] animate-eq-1"></div>
                                             <div className="w-0.5 bg-fuchsia-400 rounded-t-[1px] animate-eq-2"></div>
                                             <div className="w-0.5 bg-fuchsia-400 rounded-t-[1px] animate-eq-3"></div>
