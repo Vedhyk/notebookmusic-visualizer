@@ -23,6 +23,8 @@ global.createImageBitmap = vi.fn().mockResolvedValue({
 
 describe('useExportService', () => {
     const workerInstances: Array<{ messages: any[], transfers: Transferable[][], emit: (message: any) => void }> = [];
+    let autoAcknowledgeInit = true;
+    let autoAcknowledgeAudio = true;
     let autoAcknowledgeFrames = true;
     let fileStreamMock: FileSystemWritableFileStream;
 
@@ -58,6 +60,8 @@ describe('useExportService', () => {
         vi.clearAllMocks();
         localStorage.clear();
         workerInstances.length = 0;
+        autoAcknowledgeInit = true;
+        autoAcknowledgeAudio = true;
         autoAcknowledgeFrames = true;
         fileStreamMock = {
             write: vi.fn().mockResolvedValue(undefined),
@@ -84,11 +88,11 @@ describe('useExportService', () => {
             postMessage = vi.fn((message: any, transfer: Transferable[] = []) => {
                 this.messages.push(message);
                 this.transfers.push(transfer);
-                if (message.type === 'INIT') {
+                if (message.type === 'INIT' && autoAcknowledgeInit) {
                     queueMicrotask(() => this.emit({ type: 'INIT_SUCCESS' }));
-                } else if (message.type === 'ENCODE_AUDIO') {
+                } else if (message.type === 'ENCODE_AUDIO' && autoAcknowledgeAudio) {
                     queueMicrotask(() => this.emit({ type: 'AUDIO_ENCODED' }));
-                } else if (message.type === 'ENCODE_AUDIO_CHUNK') {
+                } else if (message.type === 'ENCODE_AUDIO_CHUNK' && autoAcknowledgeAudio) {
                     queueMicrotask(() => this.emit({ type: 'AUDIO_CHUNK_ENCODED', chunkIndex: message.payload.chunkIndex }));
                 } else if (message.type === 'RENDER_FRAME' && autoAcknowledgeFrames) {
                     queueMicrotask(() => this.emit({ type: 'FRAME_RENDERED', frameNum: message.payload.frameNum }));
@@ -184,6 +188,11 @@ describe('useExportService', () => {
             renderMode: 'offline',
         });
         expect(report.createdAt).toEqual(expect.any(String));
+        expect(result.current.lastOfflineExportReport).toMatchObject({
+            status: 'success',
+            fps: 1,
+            totalFrames: 1,
+        });
     });
 
     it('keeps the selected file stream on the main thread during offline initialization', async () => {
@@ -267,6 +276,54 @@ describe('useExportService', () => {
         expect(window.alert).toHaveBeenCalledWith(expect.stringContaining('Direct MP4 saving is not available'));
     });
 
+    it('fails clearly when the export worker does not initialize', async () => {
+        vi.useFakeTimers();
+        try {
+            autoAcknowledgeInit = false;
+            const { result } = renderHook(() => useExportService(mockProps as any));
+
+            let renderPromise: Promise<void>;
+            await act(async () => {
+                renderPromise = result.current.startOfflineRender();
+                await vi.advanceTimersByTimeAsync(30_000);
+                await renderPromise!;
+            });
+
+            const report = JSON.parse(localStorage.getItem('notebookmusic:lastOfflineExportReport') || '{}');
+            expect(report).toMatchObject({
+                status: 'error',
+                error: 'Error: Export worker did not initialize in time.',
+            });
+            expect(window.alert).toHaveBeenCalledWith('Offline rendering failed: Error: Export worker did not initialize in time.');
+        } finally {
+            vi.useRealTimers();
+        }
+    });
+
+    it('fails clearly when the export worker stalls during audio encoding', async () => {
+        vi.useFakeTimers();
+        try {
+            autoAcknowledgeAudio = false;
+            const { result } = renderHook(() => useExportService(mockProps as any));
+
+            let renderPromise: Promise<void>;
+            await act(async () => {
+                renderPromise = result.current.startOfflineRender();
+                await vi.advanceTimersByTimeAsync(30_000);
+                await renderPromise!;
+            });
+
+            const report = JSON.parse(localStorage.getItem('notebookmusic:lastOfflineExportReport') || '{}');
+            expect(report).toMatchObject({
+                status: 'error',
+                error: 'Error: Export worker did not encode audio chunk in time.',
+            });
+            expect(window.alert).toHaveBeenCalledWith('Offline rendering failed: Error: Export worker did not encode audio chunk in time.');
+        } finally {
+            vi.useRealTimers();
+        }
+    });
+
     it('writes worker MP4 chunks to the selected file stream and acknowledges them', async () => {
         autoAcknowledgeFrames = false;
         const settings = {
@@ -307,6 +364,12 @@ describe('useExportService', () => {
         });
 
         expect(fileStreamMock.close).toHaveBeenCalledTimes(1);
+        const report = JSON.parse(localStorage.getItem('notebookmusic:lastOfflineExportReport') || '{}');
+        expect(report).toMatchObject({
+            status: 'success',
+            bytesWritten: 4,
+            validation: 'basic-pass',
+        });
     });
 
     it('aborts the selected file if final MP4 close fails', async () => {
@@ -548,6 +611,44 @@ describe('useExportService', () => {
         act(() => {
             result.current.cancelOfflineRender();
         });
+    });
+
+    it('persists a cancelled-timeout report when the worker does not acknowledge cancellation', async () => {
+        vi.useFakeTimers();
+        autoAcknowledgeFrames = false;
+        const settings = {
+            ...DEFAULT_STATE,
+            videoSettings: {
+                ...DEFAULT_STATE.videoSettings,
+                fps: 4,
+                renderMode: 'offline' as const,
+            }
+        };
+        const { result } = renderHook(() => useExportService({ ...mockProps, settings } as any));
+
+        await act(async () => {
+            result.current.startOfflineRender();
+            await vi.waitFor(() => {
+                const frameMessages = workerInstances[0]?.messages.filter(message => message.type === 'RENDER_FRAME_BATCH') || [];
+                expect(frameMessages).toHaveLength(1);
+            });
+        });
+
+        act(() => {
+            result.current.cancelOfflineRender();
+            vi.advanceTimersByTime(1000);
+        });
+
+        const report = JSON.parse(localStorage.getItem('notebookmusic:lastOfflineExportReport') || '{}');
+        expect(report).toMatchObject({
+            status: 'cancelled-timeout',
+            fps: 4,
+            width: 1920,
+            height: 1080,
+            totalFrames: 4,
+        });
+
+        vi.useRealTimers();
     });
 
     it('should handle preview download', () => {

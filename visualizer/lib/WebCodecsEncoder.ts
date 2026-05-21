@@ -25,6 +25,7 @@ const H264_CODEC_BY_PROFILE: Record<string, string> = {
 };
 
 const ENCODER_QUEUE_TIMEOUT_MS = 30_000;
+const ENCODER_FLUSH_TIMEOUT_MS = 30_000;
 const wait = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 
 export class WebCodecsEncoder {
@@ -297,8 +298,8 @@ export class WebCodecsEncoder {
             throw new Error("Encoder state invalid");
         }
 
-        await this.videoEncoder.flush();
-        await this.audioEncoder.flush();
+        await this.withTimeout(this.videoEncoder.flush(), ENCODER_FLUSH_TIMEOUT_MS, 'Video encoder flush timed out.');
+        await this.withTimeout(this.audioEncoder.flush(), ENCODER_FLUSH_TIMEOUT_MS, 'Audio encoder flush timed out.');
         this.muxer.finalize();
 
         let result: ArrayBuffer | null = null;
@@ -381,6 +382,20 @@ export class WebCodecsEncoder {
                 throw new Error(`${label} encoder queue stalled for ${ENCODER_QUEUE_TIMEOUT_MS / 1000}s.`);
             }
             await wait(10);
+        }
+    }
+
+    private async withTimeout<T>(promise: Promise<T>, timeoutMs: number, message: string): Promise<T> {
+        let timeoutId: ReturnType<typeof setTimeout> | undefined;
+        try {
+            return await Promise.race([
+                promise,
+                new Promise<never>((_, reject) => {
+                    timeoutId = setTimeout(() => reject(new Error(message)), timeoutMs);
+                })
+            ]);
+        } finally {
+            if (timeoutId !== undefined) clearTimeout(timeoutId);
         }
     }
 }

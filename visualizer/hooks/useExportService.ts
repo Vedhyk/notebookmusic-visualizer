@@ -7,6 +7,23 @@ import { FFmpeg } from '@ffmpeg/ffmpeg';
 import { fetchFile, toBlobURL } from '@ffmpeg/util';
 
 const AUDIO_TRANSFER_CHUNK_SECONDS = 10;
+const WORKER_RESPONSE_TIMEOUT_MS = 30_000;
+
+export interface OfflineExportReport {
+    status: 'success' | 'error' | 'cancelled' | 'cancelled-timeout';
+    createdAt: string;
+    width: number;
+    height: number;
+    fps: number;
+    duration: number;
+    totalFrames: number;
+    renderMode: string;
+    codec: string;
+    bitrate: number;
+    bytesWritten?: number;
+    validation?: 'basic-pass' | 'not-run';
+    error?: string;
+}
 
 const getOfflineExportCompatibilityError = (): string | null => {
     if (typeof Worker === 'undefined') return 'Web Workers are not available in this browser.';
@@ -75,6 +92,14 @@ export function useExportService({
     const [offlineRenderProgress, setOfflineRenderProgress] = useState<RenderProgress | null>(null);
     const [offlinePreviewFrame, setOfflinePreviewFrame] = useState<string | null>(null);
     const [offlineData, setOfflineData] = useState<Uint8Array | null>(null);
+    const [lastOfflineExportReport, setLastOfflineExportReport] = useState<OfflineExportReport | null>(() => {
+        try {
+            const stored = localStorage.getItem('notebookmusic:lastOfflineExportReport');
+            return stored ? JSON.parse(stored) : null;
+        } catch (_) {
+            return null;
+        }
+    });
 
     const mediaRecorderRef = useRef<any>(null);
     const renderIntervalRef = useRef<number>();
@@ -84,20 +109,23 @@ export function useExportService({
     const offlineWorkerRef = useRef<Worker | null>(null);
     const offlineWriteBridgeRef = useRef<Mp4WriteBridge | null>(null);
     const offlineRenderCancelledRef = useRef(false);
+    const offlineExportStatsRef = useRef<{ width: number; height: number; fps: number; duration: number; totalFrames: number } | null>(null);
 
     const persistOfflineExportReport = (
-        status: 'success' | 'error' | 'cancelled',
+        status: 'success' | 'error' | 'cancelled' | 'cancelled-timeout',
         details: {
             width: number;
             height: number;
             fps: number;
             duration: number;
             totalFrames: number;
+            bytesWritten?: number;
+            validation?: 'basic-pass' | 'not-run';
             error?: string;
         }
     ) => {
         try {
-            localStorage.setItem('notebookmusic:lastOfflineExportReport', JSON.stringify({
+            const report: OfflineExportReport = {
                 status,
                 createdAt: new Date().toISOString(),
                 width: details.width,
@@ -108,9 +136,25 @@ export function useExportService({
                 renderMode: settings.videoSettings.renderMode,
                 codec: settings.videoSettings.codec,
                 bitrate: settings.videoSettings.bitrate,
+                bytesWritten: details.bytesWritten,
+                validation: details.validation,
                 error: details.error
-            }));
+            };
+            localStorage.setItem('notebookmusic:lastOfflineExportReport', JSON.stringify(report));
+            setLastOfflineExportReport(report);
         } catch (_) { }
+    };
+
+    const withTimeout = <T,>(promise: Promise<T>, timeoutMs: number, message: string): Promise<T> => {
+        let timeoutId: ReturnType<typeof setTimeout> | undefined;
+        return Promise.race([
+            promise,
+            new Promise<never>((_, reject) => {
+                timeoutId = setTimeout(() => reject(new Error(message)), timeoutMs);
+            })
+        ]).finally(() => {
+            if (timeoutId !== undefined) clearTimeout(timeoutId);
+        });
     };
 
     const loadFfmpeg = async () => {
@@ -273,6 +317,7 @@ export function useExportService({
             const fps = settings.videoSettings.fps || 60;
             const duration = audioBuffer.duration;
             const totalFrames = Math.ceil(duration * fps);
+            offlineExportStatsRef.current = { width, height, fps, duration, totalFrames };
 
             // 1. Create Export Worker
             const worker = new Worker(new URL('../lib/ExportWorker.ts', import.meta.url), { type: 'module' });
@@ -324,6 +369,7 @@ export function useExportService({
                 }
                 worker.terminate();
                 offlineWorkerRef.current = null;
+                offlineExportStatsRef.current = null;
                 offlineRenderCancelledRef.current = true;
                 setOfflineRenderProgress(null);
                 setIsRendering(false);
@@ -338,6 +384,7 @@ export function useExportService({
             let frameRenderStartTime = 0;
             let currentFrameBatchSize = 0;
             let activeFrameBatches = 0;
+            let bytesWritten = 0;
             let finishRender: (() => void) | null = null;
             const finishPromise = new Promise<void>((resolve) => {
                 finishRender = resolve;
@@ -356,6 +403,7 @@ export function useExportService({
                     try {
                         const chunk = e.data as Mp4ChunkMessage;
                         await offlineWriteBridgeRef.current?.writeChunk(chunk);
+                        bytesWritten += chunk.data.byteLength;
                         worker.postMessage({ type: 'MP4_CHUNK_ACK', payload: { id: chunk.id } });
                     } catch (error) {
                         console.error("MP4 disk write failed:", error);
@@ -393,11 +441,28 @@ export function useExportService({
                     try {
                         await offlineWriteBridgeRef.current?.close();
                         offlineWriteBridgeRef.current = null;
-                        persistOfflineExportReport('success', { width, height, fps, duration, totalFrames });
+                        persistOfflineExportReport('success', {
+                            width,
+                            height,
+                            fps,
+                            duration,
+                            totalFrames,
+                            bytesWritten,
+                            validation: bytesWritten > 0 ? 'basic-pass' : 'not-run'
+                        });
                         alert('Video saved successfully! ✅');
                     } catch (error) {
                         console.error("MP4 file close failed:", error);
-                        persistOfflineExportReport('error', { width, height, fps, duration, totalFrames, error: String(error) });
+                        persistOfflineExportReport('error', {
+                            width,
+                            height,
+                            fps,
+                            duration,
+                            totalFrames,
+                            bytesWritten,
+                            validation: bytesWritten > 0 ? 'basic-pass' : 'not-run',
+                            error: String(error)
+                        });
                         alert("Export Error: Failed to finalize the MP4 file on disk.");
                         try {
                             await offlineWriteBridgeRef.current?.abort();
@@ -407,6 +472,7 @@ export function useExportService({
 
                     worker.terminate();
                     offlineWorkerRef.current = null;
+                    offlineExportStatsRef.current = null;
                     setOfflineRenderProgress(null);
                     setIsRendering(false);
                     finishRender?.();
@@ -418,6 +484,7 @@ export function useExportService({
                     worker.terminate();
                     offlineWorkerRef.current = null;
                     offlineWriteBridgeRef.current = null;
+                    offlineExportStatsRef.current = null;
                     finishRender?.();
                 } else if (e.data.type === 'ERROR') {
                     console.error("Worker error:", e.data.error);
@@ -430,6 +497,7 @@ export function useExportService({
                     worker.terminate();
                     offlineWorkerRef.current = null;
                     offlineWriteBridgeRef.current = null;
+                    offlineExportStatsRef.current = null;
                     setOfflineRenderProgress(null);
                     setIsRendering(false);
                     finishRender?.();
@@ -455,7 +523,7 @@ export function useExportService({
             }, initTransfer);
 
 
-            await new Promise<void>((resolve, reject) => {
+            await withTimeout(new Promise<void>((resolve, reject) => {
                 const handler = (e: MessageEvent) => {
                     if (e.data.type === 'INIT_SUCCESS') {
                         worker.removeEventListener('message', handler);
@@ -466,7 +534,7 @@ export function useExportService({
                     }
                 };
                 worker.addEventListener('message', handler);
-            });
+            }), WORKER_RESPONSE_TIMEOUT_MS, 'Export worker did not initialize in time.');
 
             // 5. Send Audio Data for encoding in bounded chunks.
             const channels = audioBuffer.numberOfChannels;
@@ -512,7 +580,11 @@ export function useExportService({
                 if (offlineRenderCancelledRef.current) break;
 
                 const endSample = Math.min(totalAudioSamples, startSample + audioChunkSamples);
-                await encodeAudioChunk(chunkIndex, startSample, endSample);
+                await withTimeout(
+                    encodeAudioChunk(chunkIndex, startSample, endSample),
+                    WORKER_RESPONSE_TIMEOUT_MS,
+                    'Export worker did not encode audio chunk in time.'
+                );
                 setOfflineRenderProgress({
                     currentFrame: chunkIndex + 1,
                     totalFrames: totalAudioChunks,
@@ -582,7 +654,11 @@ export function useExportService({
                 const batchStartedAt = performance.now();
                 activeFrameBatches += 1;
 
-                const promise = renderWorkerFrameBatch(batch.batchId, batch.frames)
+                const promise = withTimeout(
+                    renderWorkerFrameBatch(batch.batchId, batch.frames),
+                    WORKER_RESPONSE_TIMEOUT_MS,
+                    'Export worker did not render frame batch in time.'
+                )
                     .then(() => {
                         scheduler.recordBatch({
                             frameCount: batch.frames.length,
@@ -639,6 +715,7 @@ export function useExportService({
             setIsRendering(false);
             offlineWorkerRef.current?.terminate();
             offlineWorkerRef.current = null;
+            offlineExportStatsRef.current = null;
             try {
                 await offlineWriteBridgeRef.current?.abort();
             } catch (_) { }
@@ -655,8 +732,12 @@ export function useExportService({
             worker.postMessage({ type: 'CANCEL' });
             window.setTimeout(() => {
                 if (offlineWorkerRef.current === worker) {
+                    if (offlineExportStatsRef.current) {
+                        persistOfflineExportReport('cancelled-timeout', offlineExportStatsRef.current);
+                    }
                     worker.terminate();
                     offlineWorkerRef.current = null;
+                    offlineExportStatsRef.current = null;
                 }
             }, 1000);
         }
@@ -677,6 +758,7 @@ export function useExportService({
         offlineRenderProgress,
         offlinePreviewFrame,
         offlineData,
+        lastOfflineExportReport,
         startRender,
         cancelRender,
         closePreview,

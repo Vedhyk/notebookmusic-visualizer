@@ -199,4 +199,22 @@ describe('WebCodecsEncoder', () => {
             vi.useRealTimers();
         }
     });
+
+    it('fails clearly when final encoder flush stalls', async () => {
+        vi.useFakeTimers();
+
+        try {
+            const encoder = new WebCodecsEncoder(1280, 720);
+            await encoder.start(DEFAULT_STATE.videoSettings);
+            mockState.videoEncoderInstances[0].flush = vi.fn(() => new Promise(() => { }));
+
+            const promise = encoder.finish();
+            const expectation = expect(promise).rejects.toThrow('Video encoder flush timed out');
+            await vi.advanceTimersByTimeAsync(30_000);
+
+            await expectation;
+        } finally {
+            vi.useRealTimers();
+        }
+    });
 });

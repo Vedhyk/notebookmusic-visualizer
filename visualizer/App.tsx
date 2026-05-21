@@ -78,6 +78,7 @@ export default function App() {
         previewUrl,
         previewExt,
         offlineRenderProgress,
+        lastOfflineExportReport,
         startRender,
         cancelRender,
         closePreview,
@@ -389,6 +390,7 @@ export default function App() {
                             exportPreset={exportPreset}
                             exportLoadEstimate={exportLoadEstimate}
                             exportHealthReport={exportHealthReport}
+                            lastOfflineExportReport={lastOfflineExportReport}
                             showAdvancedExport={showAdvancedExport}
                             setShowAdvancedExport={setShowAdvancedExport}
                         />

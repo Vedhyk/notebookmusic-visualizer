@@ -2,6 +2,7 @@ import React from 'react';
 import { AppState, TabName, Preset } from '../types';
 import { ExportLoadEstimate } from '../lib/export/exportLoadEstimate';
 import { ExportHealthReport } from '../lib/export/exportHealthReport';
+import type { OfflineExportReport } from '../hooks/useExportService';
 import { ControlGroup, SliderRow, ColorInput, Toggle, Select, Button, FileButton, Label } from './ui/UIComponents';
 import {
     LayoutGrid,
@@ -61,6 +62,7 @@ interface SettingsSidebarProps {
     exportPreset: string;
     exportLoadEstimate: ExportLoadEstimate;
     exportHealthReport: ExportHealthReport;
+    lastOfflineExportReport: OfflineExportReport | null;
     showAdvancedExport: boolean;
     setShowAdvancedExport: (val: boolean) => void;
 }
@@ -91,6 +93,7 @@ export function SettingsSidebar({
     exportPreset,
     exportLoadEstimate,
     exportHealthReport,
+    lastOfflineExportReport,
     showAdvancedExport,
     setShowAdvancedExport
 }: SettingsSidebarProps) {
@@ -545,6 +548,39 @@ export function SettingsSidebar({
                             )}
                             <p className="mt-3 text-[10px] leading-relaxed text-neutral-300">{exportHealthReport.recommendation}</p>
                         </div>
+                        {lastOfflineExportReport && (
+                            <div className="rounded-xl border border-white/10 bg-black/20 px-3.5 py-3">
+                                <div className="flex items-center justify-between gap-3">
+                                    <div className="text-[10px] font-black uppercase tracking-widest text-neutral-400">Last Export</div>
+                                    <span className={`rounded-md px-2 py-1 text-[9px] font-black uppercase tracking-widest ${lastOfflineExportReport.status === 'success'
+                                        ? 'bg-emerald-500/15 text-emerald-200'
+                                        : lastOfflineExportReport.status === 'cancelled' || lastOfflineExportReport.status === 'cancelled-timeout'
+                                            ? 'bg-amber-500/15 text-amber-200'
+                                            : 'bg-red-500/15 text-red-200'
+                                        }`}>
+                                        {lastOfflineExportReport.status}
+                                    </span>
+                                </div>
+                                <div className="mt-3 grid grid-cols-2 gap-2">
+                                    <div className="rounded-lg bg-white/5 px-2.5 py-2">
+                                        <div className="text-[9px] font-bold uppercase tracking-widest text-neutral-500">Output</div>
+                                        <div className="mt-1 text-[11px] font-bold text-white">
+                                            {lastOfflineExportReport.width}x{lastOfflineExportReport.height} at {lastOfflineExportReport.fps} fps
+                                        </div>
+                                    </div>
+                                    <div className="rounded-lg bg-white/5 px-2.5 py-2">
+                                        <div className="text-[9px] font-bold uppercase tracking-widest text-neutral-500">Frames</div>
+                                        <div className="mt-1 text-[11px] font-bold text-white">{lastOfflineExportReport.totalFrames.toLocaleString()}</div>
+                                    </div>
+                                </div>
+                                <div className="mt-2 text-[10px] text-neutral-500">
+                                    {new Date(lastOfflineExportReport.createdAt).toLocaleString()}
+                                </div>
+                                {lastOfflineExportReport.error && (
+                                    <p className="mt-2 text-[10px] leading-relaxed text-red-200">{lastOfflineExportReport.error}</p>
+                                )}
+                            </div>
+                        )}
                     </div>
 
                     <button

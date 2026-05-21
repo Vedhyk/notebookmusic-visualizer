@@ -215,6 +215,27 @@ describe('App export flow', () => {
         expect(workerInstances[0].transfers[initIndex]).not.toContain(fileStreamMock);
     });
 
+    it('shows the last offline export report after a completed export', async () => {
+        const { container } = render(<App />);
+        const fileInput = container.querySelector('#f-playlist') as HTMLInputElement;
+        const audioFile = new File([new Uint8Array([1, 2, 3, 4])], 'qa-tone.wav', { type: 'audio/wav' });
+
+        fireEvent.change(fileInput, { target: { files: [audioFile] } });
+
+        await screen.findByText('qa-tone');
+        fireEvent.click(screen.getByText('qa-tone'));
+
+        await waitFor(() => {
+            expect(screen.getByRole('button', { name: /Export MP4/i })).toBeEnabled();
+        });
+
+        fireEvent.click(screen.getByRole('button', { name: /Export MP4/i }));
+
+        expect(await screen.findByText('Last Export')).toBeInTheDocument();
+        expect(screen.getByText('success')).toBeInTheDocument();
+        expect(screen.getByText('1920x1080 at 30 fps')).toBeInTheDocument();
+    });
+
     it('shows export health estimates in the render panel', async () => {
         render(<App />);
 
