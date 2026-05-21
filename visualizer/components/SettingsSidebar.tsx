@@ -79,8 +79,8 @@ export function SettingsSidebar({
     setShowAdvancedExport
 }: SettingsSidebarProps) {
     return (
-        <div className={`w-[var(--sidebar-left-width)] border-r flex flex-col shrink-0 transition-all ${settings.transparentMode ? 'bg-black/20 border-transparent backdrop-blur-md' : 'bg-[var(--bg-surface)] border-white/5 shadow-2xl'}`}>
-            <div className="flex-1 overflow-y-auto custom-scrollbar p-4 space-y-2">
+        <div className={`w-[var(--sidebar-left-width)] h-full overflow-hidden border-r flex flex-col shrink-0 transition-all ${settings.transparentMode ? 'bg-black/20 border-transparent backdrop-blur-md' : 'bg-[var(--bg-surface)] border-white/5 shadow-2xl'}`}>
+            <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar p-4 space-y-2">
 
                 {/* --- MEDIA & ASSETS --- */}
                 <ControlGroup title="Media Assets" icon={<Folders className="w-4 h-4" />} defaultOpen>

@@ -124,7 +124,7 @@ export const PlaylistView: React.FC<PlaylistViewProps> = ({
                 </div>
             </div>
 
-            <div className="overflow-y-auto custom-scrollbar p-3">
+            <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar p-3">
                 <div className="flex flex-col gap-1">
                     {tracks.map((track, i) => {
                         const isActive = i === currentIndex;
