@@ -1,6 +1,6 @@
 import React from 'react';
 import { AppState } from '../../types';
-import { ControlGroup, SliderRow, Select, Toggle } from '../ui/UIComponents';
+import { ControlGroup, SliderRow, Select, Toggle, ColorInput } from '../ui/UIComponents';
 import { Layers, Waves } from 'lucide-react';
 
 interface EffectsTabProps {
@@ -34,6 +34,11 @@ export function EffectsTab({
                                 <SliderRow label="Rotate Speed" value={settings.layers.orbit.speed} min={-0.05} max={0.05} step={0.001} onChange={v => updateSetting('layers.orbit.speed', v)} />
                                 <SliderRow label="Density Beat React" value={settings.layers.orbit.densitySync ?? 0.0} min={0} max={3} step={0.1} onChange={v => updateSetting('layers.orbit.densitySync', v)} />
                                 <SliderRow label="Width Beat React" value={settings.layers.orbit.beatSync ?? 0.2} min={0} max={2} step={0.05} onChange={v => updateSetting('layers.orbit.beatSync', v)} />
+                                <SliderRow label="Bass Sensitivity" value={settings.layers.orbit.sensitivity ?? 1.0} min={0.1} max={3.0} step={0.1} onChange={v => updateSetting('layers.orbit.sensitivity', v)} />
+                                <div className="grid grid-cols-2 gap-3 pt-2 border-t border-white/5">
+                                    <SliderRow label="Ring 2 Length" value={settings.layers.orbit.color2Length || 1.0} min={0.1} max={3.0} step={0.1} onChange={v => updateSetting('layers.orbit.color2Length', v)} />
+                                    <SliderRow label="Ring 2 Width" value={settings.layers.orbit.color2Width || 2} min={1} max={10} step={1} onChange={v => updateSetting('layers.orbit.color2Width', v)} />
+                                </div>
                             </div>
                         )}
                     </div>
@@ -49,6 +54,11 @@ export function EffectsTab({
                                     onChange={v => updateSetting('layers.bars.type', v)}
                                 />
                                 <SliderRow label="Peak Sync" value={settings.layers.bars.beatSync || 1} min={0} max={5} step={0.1} onChange={v => updateSetting('layers.bars.beatSync', v)} />
+                                <SliderRow label="Scale" value={settings.layers.bars.scale || 1.0} min={0.1} max={3.0} step={0.1} onChange={v => updateSetting('layers.bars.scale', v)} />
+                                <div className="grid grid-cols-2 gap-3 pt-2 border-t border-white/5">
+                                    <SliderRow label="Pan X" value={settings.layers.bars.panX || 0} min={-500} max={500} step={10} onChange={v => updateSetting('layers.bars.panX', v)} />
+                                    <SliderRow label="Pan Y" value={settings.layers.bars.panY || 0} min={-500} max={500} step={10} onChange={v => updateSetting('layers.bars.panY', v)} />
+                                </div>
                             </div>
                         )}
                     </div>
@@ -60,6 +70,35 @@ export function EffectsTab({
                                 <SliderRow label="Count" value={settings.layers.snow.count!} min={10} max={1000} step={10} onChange={v => updateSetting('layers.snow.count', v)} />
                                 <SliderRow label="Size" value={settings.layers.snow.size!} min={0.5} max={10} step={0.5} onChange={v => updateSetting('layers.snow.size', v)} />
                                 <SliderRow label="Drift Speed" value={settings.layers.snow.speed!} min={0} max={5} step={0.1} onChange={v => updateSetting('layers.snow.speed', v)} />
+                                <SliderRow label="Beat Sync" value={settings.layers.snow.beatSync || 3.0} min={0} max={10} step={0.5} onChange={v => updateSetting('layers.snow.beatSync', v)} />
+                                <div className="pt-2 border-t border-white/5 space-y-3">
+                                    <Select
+                                        label="Color Mode"
+                                        value={settings.layers.snow.colorMode || 'single'}
+                                        options={[{ value: 'single', label: 'Single Color' }, { value: 'rainbow', label: 'Rainbow Pulse' }]}
+                                        onChange={v => updateSetting('layers.snow.colorMode', v)}
+                                    />
+                                    {(settings.layers.snow.colorMode === 'single' || !settings.layers.snow.colorMode) && (
+                                        <ColorInput
+                                            label="Particle Color"
+                                            value={settings.layers.snow.color || '#ffffff'}
+                                            onChange={v => updateSetting('layers.snow.color', v)}
+                                        />
+                                    )}
+                                </div>
+                            </div>
+                        )}
+                    </div>
+
+                    <div className="bg-white/5 p-3 rounded-xl border border-white/5 space-y-3">
+                        <Toggle label="Waveform" checked={settings.layers.wave.active} onChange={v => updateSetting('layers.wave.active', v)} />
+                        {settings.layers.wave.active && (
+                            <div className="space-y-3 pl-3 border-l border-blue-500/30 ml-1 animate-in fade-in slide-in-from-top-2 duration-300">
+                                <ColorInput
+                                    label="Wave Color"
+                                    value={settings.layers.wave.color || '#00e5ff'}
+                                    onChange={v => updateSetting('layers.wave.color', v)}
+                                />
                             </div>
                         )}
                     </div>
