@@ -96,7 +96,9 @@ export class WebCodecsEncoder {
             height: this.height,
             bitrate: (settings.bitrate || 12) * 1_000_000,
             framerate: settings.fps,
-            hardwareAcceleration: 'prefer-hardware'
+            hardwareAcceleration: 'prefer-hardware',
+            latencyMode: 'quality',
+            avc: { format: 'avc' }
         };
 
         const videoConfig = await this.getSupportedVideoConfig(baseVideoConfig);

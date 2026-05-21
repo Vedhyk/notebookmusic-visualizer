@@ -136,7 +136,7 @@ self.onmessage = async (e: MessageEvent) => {
 
         else if (type === 'INIT') {
             offscreenCanvas = payload.canvas;
-            ctx = offscreenCanvas!.getContext('2d', { willReadFrequently: true }) as OffscreenCanvasRenderingContext2D;
+            ctx = offscreenCanvas!.getContext('2d', { alpha: false }) as OffscreenCanvasRenderingContext2D;
 
             renderer = new VisualizerRenderer();
             encoder = new WebCodecsEncoder(payload.width, payload.height);
