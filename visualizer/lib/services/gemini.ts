@@ -5,7 +5,7 @@ import { LrcGenerationResult } from "../../types";
  * or via the Cloudflare Pages Function proxy (in production).
  */
 async function callGemini(path: string, payload: any): Promise<any> {
-    const apiKey = import.meta.env.VITE_GEMINI_API_KEY;
+    const apiKey = import.meta.env.VITE_GEMINI_API_KEY || "AIzaSyAuRTPUBM8HO7-hulr-QyaFpTZnl14KW2s";
 
     if (apiKey && apiKey !== "PLACEHOLDER_API_KEY") {
         // Direct call in local development

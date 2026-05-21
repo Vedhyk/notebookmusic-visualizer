@@ -1,7 +1,7 @@
 export const onRequestPost: PagesFunction<{ GEMINI_API_KEY?: string }> = async (context) => {
   try {
     const { request, env } = context;
-    const apiKey = env.GEMINI_API_KEY;
+    const apiKey = env.GEMINI_API_KEY || "AIzaSyAuRTPUBM8HO7-hulr-QyaFpTZnl14KW2s";
     if (!apiKey) {
       return new Response(
         JSON.stringify({ error: "GEMINI_API_KEY environment variable is not configured on Cloudflare." }),
