@@ -156,6 +156,17 @@ export default function App() {
             
             await attachLrcToTrack(index, lrcFile, loadLrcFile);
             showNotification(`Lyrics generated for ${track.name}`, 'success');
+
+            // Automatically download the generated LRC file
+            const url = URL.createObjectURL(lrcFile);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = lrcFile.name;
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+            URL.revokeObjectURL(url);
+
         } catch (error: any) {
             console.error("AI Sync failed:", error);
             showNotification(`AI Sync failed: ${error.message}`, 'error');
