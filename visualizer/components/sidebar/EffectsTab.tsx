@@ -36,6 +36,8 @@ export function EffectsTab({
                                 <SliderRow label="Width Beat React" value={settings.layers.orbit.beatSync ?? 0.2} min={0} max={2} step={0.05} onChange={v => updateSetting('layers.orbit.beatSync', v)} />
                                 <SliderRow label="Bass Sensitivity" value={settings.layers.orbit.sensitivity ?? 1.0} min={0.1} max={3.0} step={0.1} onChange={v => updateSetting('layers.orbit.sensitivity', v)} />
                                 <div className="grid grid-cols-2 gap-3 pt-2 border-t border-white/5">
+                                    <SliderRow label="Ring 1 Length" value={settings.layers.orbit.length ?? 1.0} min={0.1} max={3.0} step={0.1} onChange={v => updateSetting('layers.orbit.length', v)} />
+                                    <SliderRow label="Ring 1 Width" value={settings.layers.orbit.dotSize ?? 4} min={1} max={10} step={1} onChange={v => updateSetting('layers.orbit.dotSize', v)} />
                                     <SliderRow label="Ring 2 Length" value={settings.layers.orbit.color2Length || 1.0} min={0.1} max={3.0} step={0.1} onChange={v => updateSetting('layers.orbit.color2Length', v)} />
                                     <SliderRow label="Ring 2 Width" value={settings.layers.orbit.color2Width || 2} min={1} max={10} step={1} onChange={v => updateSetting('layers.orbit.color2Width', v)} />
                                 </div>
