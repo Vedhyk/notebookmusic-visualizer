@@ -304,8 +304,8 @@ interface SignalFeatures {
   noiseFloorDbfs: number;
 }
 
-const ANALYSIS_VERSION = '1.0.0';
-const MODEL_VERSION = 'deterministic-signal-analysis-v1';
+const ANALYSIS_VERSION = '1.1.0';
+const MODEL_VERSION = 'deterministic-signal-analysis-v1.1';
 const MIN_VIABLE_DURATION_SECONDS = 5;
 const SILENCE_DBFS = -60;
 const FFT_SIZE = 2048;
@@ -366,6 +366,61 @@ const scoreTen = (value: number, confidence: number, explanation: string): Numer
   confidence: round(clamp(confidence), 3),
   explanation,
 });
+
+class AnalysisBiquad {
+  private b0 = 1;
+  private b1 = 0;
+  private b2 = 0;
+  private a1 = 0;
+  private a2 = 0;
+  private z1 = 0;
+  private z2 = 0;
+
+  constructor(type: 'highpass' | 'highshelf', sampleRate: number, frequency: number, q = 0.707, gainDb = 0) {
+    const omega = 2 * Math.PI * clamp(frequency, 10, sampleRate * 0.45) / sampleRate;
+    const sin = Math.sin(omega);
+    const cos = Math.cos(omega);
+    let b0 = 1;
+    let b1 = 0;
+    let b2 = 0;
+    let a0 = 1;
+    let a1 = 0;
+    let a2 = 0;
+
+    if (type === 'highpass') {
+      const alpha = sin / (2 * q);
+      b0 = (1 + cos) / 2;
+      b1 = -(1 + cos);
+      b2 = (1 + cos) / 2;
+      a0 = 1 + alpha;
+      a1 = -2 * cos;
+      a2 = 1 - alpha;
+    } else {
+      const amp = Math.pow(10, gainDb / 40);
+      const alpha = sin / Math.SQRT2;
+      const shelf = 2 * Math.sqrt(amp) * alpha;
+      b0 = amp * ((amp + 1) + (amp - 1) * cos + shelf);
+      b1 = -2 * amp * ((amp - 1) + (amp + 1) * cos);
+      b2 = amp * ((amp + 1) + (amp - 1) * cos - shelf);
+      a0 = (amp + 1) - (amp - 1) * cos + shelf;
+      a1 = 2 * ((amp - 1) - (amp + 1) * cos);
+      a2 = (amp + 1) - (amp - 1) * cos - shelf;
+    }
+
+    this.b0 = b0 / a0;
+    this.b1 = b1 / a0;
+    this.b2 = b2 / a0;
+    this.a1 = a1 / a0;
+    this.a2 = a2 / a0;
+  }
+
+  process(sample: number) {
+    const out = this.b0 * sample + this.z1;
+    this.z1 = this.b1 * sample - this.a1 * out + this.z2;
+    this.z2 = this.b2 * sample - this.a2 * out;
+    return out;
+  }
+}
 
 export const analyzeUploadedTrack = async ({
   audioFile,
@@ -520,22 +575,26 @@ const extractSignalFeatures = (wav: ParsedWav): SignalFeatures => {
 
   for (let i = 0; i < sampleCount; i++) {
     let value = 0;
-    for (let ch = 0; ch < wav.channels; ch++) value += wav.samples[ch][i] || 0;
+    for (let ch = 0; ch < wav.channels; ch++) {
+      const channelValue = wav.samples[ch][i] || 0;
+      value += channelValue;
+      const channelAbs = Math.abs(channelValue);
+      if (channelAbs > peak) peak = channelAbs;
+      if (channelAbs >= 0.999) clippedSampleCount++;
+    }
     value /= Math.max(1, wav.channels);
     mix[i] = value;
-    const abs = Math.abs(value);
     sumSquares += value * value;
-    if (abs > peak) peak = abs;
-    if (abs >= 0.999) clippedSampleCount++;
   }
 
   const rms = Math.sqrt(sumSquares / Math.max(1, sampleCount));
   const frameStats = createFrameStats(mix, wav.sampleRate, 0.1);
   const loudFrameDb = frameStats.map((frame) => frame.dbfs).filter((value) => value > SILENCE_DBFS);
-  const integratedLoudnessLufs = dbFromLinear(rms) - 0.691;
-  const shortTermLoudnessRangeLu = computeShortTermLoudnessRange(mix, wav.sampleRate);
+  const kWeightedMix = createKWeightedMix(mix, wav.sampleRate);
+  const integratedLoudnessLufs = computeGatedIntegratedLoudness(kWeightedMix, wav.sampleRate);
+  const shortTermLoudnessRangeLu = computeShortTermLoudnessRange(kWeightedMix, wav.sampleRate);
   const dynamicRangeEstimateDb = percentile(loudFrameDb, 0.95) - percentile(loudFrameDb, 0.1);
-  const truePeakDbfs = dbFromLinear(peak);
+  const truePeakDbfs = dbFromLinear(estimateTruePeakLinear(wav.samples));
   const rmsLevelDbfs = dbFromLinear(rms);
   const crestFactorDb = truePeakDbfs - rmsLevelDbfs;
   const silence = computeSilence(frameStats);
@@ -560,7 +619,7 @@ const extractSignalFeatures = (wav: ParsedWav): SignalFeatures => {
     dynamicRangeEstimateDb: Number.isFinite(dynamicRangeEstimateDb) ? dynamicRangeEstimateDb : 0,
     crestFactorDb,
     peakLinear: peak,
-    clippedSampleRatio: clippedSampleCount / Math.max(1, sampleCount),
+    clippedSampleRatio: clippedSampleCount / Math.max(1, sampleCount * wav.channels),
     clippedSampleCount,
     totalSilentRatio: silence.totalSilentRatio,
     leadingSilenceSeconds: silence.leadingSilenceSeconds,
@@ -598,6 +657,70 @@ const createFrameStats = (mix: Float32Array, sampleRate: number, frameSeconds: n
     });
   }
   return frames;
+};
+
+const createKWeightedMix = (mix: Float32Array, sampleRate: number) => {
+  const highPass = new AnalysisBiquad('highpass', sampleRate, 38, 0.5);
+  const highShelf = new AnalysisBiquad('highshelf', sampleRate, 1500, 0.707, 4);
+  const weighted = new Float32Array(mix.length);
+  for (let i = 0; i < mix.length; i++) weighted[i] = highShelf.process(highPass.process(mix[i]));
+  return weighted;
+};
+
+const computeGatedIntegratedLoudness = (weightedMix: Float32Array, sampleRate: number) => {
+  const windowSize = Math.max(1, Math.floor(sampleRate * 0.4));
+  const hop = Math.max(1, Math.floor(sampleRate * 0.1));
+  const framePowers: number[] = [];
+
+  for (let start = 0; start < weightedMix.length; start += hop) {
+    const end = Math.min(weightedMix.length, start + windowSize);
+    let sumSquares = 0;
+    for (let i = start; i < end; i++) sumSquares += weightedMix[i] * weightedMix[i];
+    const meanSquare = sumSquares / Math.max(1, end - start);
+    const loudness = -0.691 + 10 * Math.log10(Math.max(meanSquare, Number.EPSILON));
+    if (loudness > -70) framePowers.push(meanSquare);
+    if (end === weightedMix.length) break;
+  }
+
+  if (framePowers.length === 0) return -120;
+  const ungatedPower = framePowers.reduce((sum, value) => sum + value, 0) / framePowers.length;
+  const relativeGate = -0.691 + 10 * Math.log10(Math.max(ungatedPower, Number.EPSILON)) - 10;
+  const gated = framePowers.filter((power) => {
+    const loudness = -0.691 + 10 * Math.log10(Math.max(power, Number.EPSILON));
+    return loudness >= relativeGate;
+  });
+  const selected = gated.length > 0 ? gated : framePowers;
+  const integratedPower = selected.reduce((sum, value) => sum + value, 0) / selected.length;
+  return -0.691 + 10 * Math.log10(Math.max(integratedPower, Number.EPSILON));
+};
+
+const cubicInterpolate = (p0: number, p1: number, p2: number, p3: number, t: number) => {
+  const t2 = t * t;
+  const t3 = t2 * t;
+  return 0.5 * (
+    (2 * p1)
+    + (-p0 + p2) * t
+    + (2 * p0 - 5 * p1 + 4 * p2 - p3) * t2
+    + (-p0 + 3 * p1 - 3 * p2 + p3) * t3
+  );
+};
+
+const estimateTruePeakLinear = (channels: Float32Array[]) => {
+  let peak = 0;
+  for (const channel of channels) {
+    for (let i = 0; i < channel.length; i++) {
+      peak = Math.max(peak, Math.abs(channel[i]));
+      if (i >= 1 && i + 2 < channel.length) {
+        peak = Math.max(
+          peak,
+          Math.abs(cubicInterpolate(channel[i - 1], channel[i], channel[i + 1], channel[i + 2], 0.25)),
+          Math.abs(cubicInterpolate(channel[i - 1], channel[i], channel[i + 1], channel[i + 2], 0.5)),
+          Math.abs(cubicInterpolate(channel[i - 1], channel[i], channel[i + 1], channel[i + 2], 0.75))
+        );
+      }
+    }
+  }
+  return peak;
 };
 
 const computeShortTermLoudnessRange = (mix: Float32Array, sampleRate: number) => {
@@ -905,9 +1028,9 @@ const createMeasuredResult = (
         codecContainer,
       },
       loudness: {
-        integratedLoudnessLufs: metric(round(features.integratedLoudnessLufs, 2), 'LUFS', 0.72, 'estimated', 'Approximate LUFS from RMS; true EBU R128 gating is not performed.'),
-        shortTermLoudnessRangeLu: metric(round(features.shortTermLoudnessRangeLu, 2), 'LU', 0.7, 'estimated', 'Estimated from 3 second RMS windows.'),
-        truePeakDbfs: metric(round(features.truePeakDbfs, 2), 'dBFS', 0.76, 'estimated', 'Peak sample value without oversampling; treat as estimated true peak.'),
+        integratedLoudnessLufs: metric(round(features.integratedLoudnessLufs, 2), 'LUFS', 0.82, 'estimated', 'K-weighted 400 ms gated loudness approximation; useful for automation but not a certified EBU R128 meter.'),
+        shortTermLoudnessRangeLu: metric(round(features.shortTermLoudnessRangeLu, 2), 'LU', 0.74, 'estimated', 'Estimated from K-weighted 3 second RMS windows.'),
+        truePeakDbfs: metric(round(features.truePeakDbfs, 2), 'dBFS', 0.82, 'estimated', 'Estimated true peak from 4x cubic oversampling across decoded PCM channels.'),
         rmsLevelDbfs: metric(round(features.rmsLevelDbfs, 2), 'dBFS', 0.9, 'measured'),
       },
       dynamics: {
@@ -1373,41 +1496,46 @@ const classifyTrack = (
   const minorKey = keyCandidates[0]?.key.endsWith('minor') ? 0.12 : 0;
   const lyricIntensity = optionalLyrics && /\b(cry|fire|burn|lost|love|night|fight|rise|die|heart)\b/i.test(optionalLyrics) ? 0.08 : 0;
   const emotionalIntensity = clamp(energy * 0.45 + features.brightness * 0.16 + clamp(features.dynamicRangeEstimateDb / 16) * 0.19 + minorKey + lyricIntensity);
-  const candidates: LabelCandidate[] = [];
+  const candidates: LabelCandidate[] = scoreGenreReferenceProfiles(features, bpm, bpmConfidence, energy, danceability, vocalPresence);
+  const hasSimilarCandidate = (label: string) => candidates.some((candidate) => {
+    const left = candidate.label.toLowerCase();
+    const right = label.toLowerCase();
+    return left.includes(right.split('/')[0].trim()) || right.includes(left.split('/')[0].trim());
+  });
 
-  if (bpm && danceability > 0.48 && features.bassIntensity > 0.32) {
+  if (bpm && danceability > 0.48 && features.bassIntensity > 0.32 && !hasSimilarCandidate('electronic / dance')) {
     candidates.push({
       label: 'electronic / dance',
-      confidence: round(clamp(0.32 + danceability * 0.35 + bpmConfidence * 0.2), 3),
-      explanation: 'Regular tempo evidence, bass intensity, and danceability support an electronic or dance candidate.',
+      confidence: round(clamp((0.32 + danceability * 0.35 + bpmConfidence * 0.2) * 0.82), 3),
+      explanation: 'Secondary heuristic: regular tempo evidence, bass intensity, and danceability support an electronic or dance candidate.',
     });
   }
-  if (features.bassIntensity > 0.46 && (!bpm || bpm < 105 || bpm > 135)) {
+  if (features.bassIntensity > 0.46 && (!bpm || bpm < 105 || bpm > 135) && !hasSimilarCandidate('hip-hop / bass-forward')) {
     candidates.push({
       label: 'hip-hop / bass-forward',
-      confidence: round(clamp(0.28 + features.bassIntensity * 0.42), 3),
-      explanation: 'Strong low-frequency energy supports a bass-forward candidate; BPM confidence determines whether trap/hip-hop is plausible.',
+      confidence: round(clamp((0.28 + features.bassIntensity * 0.42) * 0.82), 3),
+      explanation: 'Secondary heuristic: strong low-frequency energy supports a bass-forward candidate; BPM confidence determines whether trap/hip-hop is plausible.',
     });
   }
-  if (vocalPresence.confidence > 0.42 && energy > 0.35) {
+  if (vocalPresence.confidence > 0.42 && energy > 0.35 && !hasSimilarCandidate('pop / vocal-led')) {
     candidates.push({
       label: 'pop / vocal-led',
-      confidence: round(clamp(0.28 + vocalPresence.confidence * 0.28 + features.brightness * 0.14), 3),
-      explanation: 'Possible vocal or lead presence with moderate energy supports a pop-oriented candidate.',
+      confidence: round(clamp((0.28 + vocalPresence.confidence * 0.28 + features.brightness * 0.14) * 0.82), 3),
+      explanation: 'Secondary heuristic: possible vocal or lead presence with moderate energy supports a pop-oriented candidate.',
     });
   }
-  if (features.brightness > 0.5 && features.dynamicRangeEstimateDb > 8) {
+  if (features.brightness > 0.5 && features.dynamicRangeEstimateDb > 8 && !hasSimilarCandidate('rock / alternative')) {
     candidates.push({
       label: 'rock / alternative',
-      confidence: round(clamp(0.24 + features.brightness * 0.3 + clamp(features.dynamicRangeEstimateDb / 18) * 0.18), 3),
-      explanation: 'Bright spectrum and dynamic movement can fit rock or alternative material.',
+      confidence: round(clamp((0.24 + features.brightness * 0.3 + clamp(features.dynamicRangeEstimateDb / 18) * 0.18) * 0.82), 3),
+      explanation: 'Secondary heuristic: bright spectrum and dynamic movement can fit rock or alternative material.',
     });
   }
-  if (energy < 0.28 && features.dynamicRangeEstimateDb < 6) {
+  if (energy < 0.28 && features.dynamicRangeEstimateDb < 6 && !hasSimilarCandidate('ambient / downtempo')) {
     candidates.push({
       label: 'ambient / downtempo',
-      confidence: round(clamp(0.3 + (0.28 - energy) * 0.8), 3),
-      explanation: 'Low energy and restrained dynamics support an ambient or downtempo candidate.',
+      confidence: round(clamp((0.3 + (0.28 - energy) * 0.8) * 0.82), 3),
+      explanation: 'Secondary heuristic: low energy and restrained dynamics support an ambient or downtempo candidate.',
     });
   }
 
@@ -1439,6 +1567,122 @@ const classifyTrack = (
     emotionalIntensityEstimate: score(emotionalIntensity, 0.56, 'Emotional intensity is inferred from energy, tonal brightness, dynamics, mode, and optional lyric cues.'),
     uncertaintyExplanations: classificationUncertainty(bpmConfidence, keyCandidates, vocalPresence, metadataGenre),
   };
+};
+
+type GenreReferenceProfile = {
+  label: string;
+  tempoBpm: number | null;
+  tempoTolerance: number;
+  vector: {
+    energy: number;
+    danceability: number;
+    bass: number;
+    brightness: number;
+    dynamics: number;
+    vocal: number;
+  };
+  weights: {
+    tempo: number;
+    energy: number;
+    danceability: number;
+    bass: number;
+    brightness: number;
+    dynamics: number;
+    vocal: number;
+  };
+};
+
+const GENRE_REFERENCE_PROFILES: GenreReferenceProfile[] = [
+  {
+    label: 'electronic / dance',
+    tempoBpm: 124,
+    tempoTolerance: 28,
+    vector: { energy: 0.72, danceability: 0.78, bass: 0.58, brightness: 0.46, dynamics: 0.42, vocal: 0.36 },
+    weights: { tempo: 0.2, energy: 0.14, danceability: 0.22, bass: 0.18, brightness: 0.08, dynamics: 0.08, vocal: 0.1 },
+  },
+  {
+    label: 'hip-hop / bass-forward',
+    tempoBpm: 92,
+    tempoTolerance: 34,
+    vector: { energy: 0.58, danceability: 0.58, bass: 0.72, brightness: 0.34, dynamics: 0.5, vocal: 0.5 },
+    weights: { tempo: 0.13, energy: 0.1, danceability: 0.14, bass: 0.28, brightness: 0.07, dynamics: 0.1, vocal: 0.18 },
+  },
+  {
+    label: 'pop / vocal-led',
+    tempoBpm: 112,
+    tempoTolerance: 42,
+    vector: { energy: 0.6, danceability: 0.56, bass: 0.42, brightness: 0.48, dynamics: 0.46, vocal: 0.68 },
+    weights: { tempo: 0.11, energy: 0.13, danceability: 0.12, bass: 0.08, brightness: 0.12, dynamics: 0.08, vocal: 0.36 },
+  },
+  {
+    label: 'rock / alternative',
+    tempoBpm: 128,
+    tempoTolerance: 48,
+    vector: { energy: 0.66, danceability: 0.38, bass: 0.38, brightness: 0.62, dynamics: 0.68, vocal: 0.48 },
+    weights: { tempo: 0.08, energy: 0.13, danceability: 0.06, bass: 0.1, brightness: 0.25, dynamics: 0.24, vocal: 0.14 },
+  },
+  {
+    label: 'ambient / downtempo',
+    tempoBpm: 76,
+    tempoTolerance: 36,
+    vector: { energy: 0.22, danceability: 0.18, bass: 0.28, brightness: 0.32, dynamics: 0.28, vocal: 0.22 },
+    weights: { tempo: 0.12, energy: 0.28, danceability: 0.2, bass: 0.1, brightness: 0.1, dynamics: 0.16, vocal: 0.04 },
+  },
+];
+
+const featureSimilarity = (value: number, target: number, tolerance = 0.42) => (
+  clamp(1 - Math.abs(value - target) / tolerance)
+);
+
+const scoreGenreReferenceProfiles = (
+  features: SignalFeatures,
+  bpm: number | null,
+  bpmConfidence: number,
+  energy: number,
+  danceability: number,
+  vocalPresence: LabelCandidate
+): LabelCandidate[] => {
+  const measured = {
+    energy,
+    danceability,
+    bass: features.bassIntensity,
+    brightness: features.brightness,
+    dynamics: clamp(features.dynamicRangeEstimateDb / 18),
+    vocal: vocalPresence.confidence,
+  };
+
+  return GENRE_REFERENCE_PROFILES
+    .map((profile) => {
+      const tempoMatch = bpm && profile.tempoBpm
+        ? clamp(1 - Math.abs(bpm - profile.tempoBpm) / profile.tempoTolerance)
+        : 0.36;
+      const weightedScore =
+        tempoMatch * profile.weights.tempo +
+        featureSimilarity(measured.energy, profile.vector.energy) * profile.weights.energy +
+        featureSimilarity(measured.danceability, profile.vector.danceability) * profile.weights.danceability +
+        featureSimilarity(measured.bass, profile.vector.bass) * profile.weights.bass +
+        featureSimilarity(measured.brightness, profile.vector.brightness) * profile.weights.brightness +
+        featureSimilarity(measured.dynamics, profile.vector.dynamics) * profile.weights.dynamics +
+        featureSimilarity(measured.vocal, profile.vector.vocal, 0.5) * profile.weights.vocal;
+      const coveragePenalty = bpm ? 0 : 0.08;
+      const confidence = round(clamp(0.18 + weightedScore * 0.58 + bpmConfidence * 0.12 - coveragePenalty), 3);
+      const evidence = [
+        bpm ? `${bpm} BPM` : 'no reliable BPM',
+        `energy ${round(energy, 2)}`,
+        `danceability ${round(danceability, 2)}`,
+        `bass ${round(features.bassIntensity, 2)}`,
+        `brightness ${round(features.brightness, 2)}`,
+      ].join(', ');
+
+      return {
+        label: profile.label,
+        confidence,
+        explanation: `Measured audio matched the ${profile.label} reference-profile using ${evidence}; confidence is capped because this is deterministic feature matching, not an embedding classifier.`,
+      };
+    })
+    .filter((candidate) => candidate.confidence >= 0.34)
+    .sort((a, b) => b.confidence - a.confidence)
+    .slice(0, 4);
 };
 
 const inferSubgenres = (genres: LabelCandidate[], features: SignalFeatures, bpm: number | null): LabelCandidate[] => {

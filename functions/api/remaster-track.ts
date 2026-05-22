@@ -45,10 +45,15 @@ export const onRequestPost: PagesFunction<RemasterTrackEnv> = async ({ request }
       headers: {
         'Content-Type': result.mimeType,
         'Content-Disposition': `attachment; filename="${result.fileName}"`,
-        'X-Remaster-Engine': 'server-pcm-wav-v1',
+        'X-Remaster-Engine': 'server-pcm-wav-v1.1',
         'X-Remaster-Sample-Rate': String(result.profile.output.sampleRate),
         'X-Remaster-Bit-Depth': String(result.profile.output.bitDepth),
         'X-Remaster-Peak-Ceiling-Dbfs': String(result.profile.output.peakCeilingDbfs),
+        'X-Remaster-Target-Lufs': String(result.qualityReport.targetIntegratedLufs),
+        'X-Remaster-Output-Lufs': String(result.qualityReport.output.integratedLoudnessLufs),
+        'X-Remaster-Output-True-Peak-Dbfs': String(result.qualityReport.output.estimatedTruePeakDbfs),
+        'X-Remaster-Limiter-Reduction-Db': String(result.qualityReport.limiterGainReductionDb),
+        'X-Remaster-Release-Readiness': result.qualityReport.releaseReadiness,
       },
     });
   } catch (error: any) {

@@ -241,7 +241,16 @@ export default function App() {
             document.body.removeChild(a);
             window.setTimeout(() => URL.revokeObjectURL(url), 1000);
             const sampleRateLabel = result.sampleRate ? `${Math.round(result.sampleRate / 100) / 10} kHz` : 'release';
-            showNotification(`Remaster ready: ${sampleRateLabel} / ${result.bitDepth || 24}-bit WAV`, 'success');
+            const loudnessLabel = 'outputIntegratedLufs' in result && typeof result.outputIntegratedLufs === 'number'
+                ? `, ${result.outputIntegratedLufs.toFixed(1)} LUFS`
+                : '';
+            const peakLabel = 'outputTruePeakDbfs' in result && typeof result.outputTruePeakDbfs === 'number'
+                ? `, ${result.outputTruePeakDbfs.toFixed(1)} dBTP`
+                : '';
+            const reviewLabel = 'releaseReadiness' in result && result.releaseReadiness === 'review'
+                ? ' Review recommended.'
+                : '';
+            showNotification(`Remaster ready: ${sampleRateLabel} / ${result.bitDepth || 24}-bit WAV${loudnessLabel}${peakLabel}.${reviewLabel}`, 'success');
         } catch (error: any) {
             console.error("Remaster render failed:", error);
             showNotification(`Remaster render failed: ${error?.message || 'Could not render this track.'}`, 'error');

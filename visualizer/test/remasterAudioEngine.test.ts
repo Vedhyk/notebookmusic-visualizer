@@ -87,6 +87,28 @@ const readText = (buffer: ArrayBuffer, start: number, length: number) => (
   String.fromCharCode(...new Uint8Array(buffer, start, length))
 );
 
+const read24BitPeak = (buffer: ArrayBuffer) => {
+  const view = new DataView(buffer);
+  const channels = view.getUint16(22, true);
+  const bitsPerSample = view.getUint16(34, true);
+  const dataSize = view.getUint32(40, true);
+  const bytesPerSample = bitsPerSample / 8;
+  let peak = 0;
+
+  for (let offset = 44; offset < 44 + dataSize; offset += channels * bytesPerSample) {
+    for (let channel = 0; channel < channels; channel++) {
+      const sampleOffset = offset + channel * bytesPerSample;
+      let value = view.getUint8(sampleOffset)
+        | (view.getUint8(sampleOffset + 1) << 8)
+        | (view.getUint8(sampleOffset + 2) << 16);
+      if (value & 0x800000) value |= 0xff000000;
+      peak = Math.max(peak, Math.abs(value / 8388608));
+    }
+  }
+
+  return 20 * Math.log10(Math.max(peak, Number.EPSILON));
+};
+
 describe('renderHighEndWavOnServer', () => {
   it('renders a backend 24-bit WAV remaster from measured PCM audio', async () => {
     const result = await renderHighEndWavOnServer({
@@ -106,6 +128,12 @@ describe('renderHighEndWavOnServer', () => {
     expect(view.getUint16(22, true)).toBe(2);
     expect(view.getUint32(24, true)).toBe(44100);
     expect(view.getUint16(34, true)).toBe(24);
+    expect(result.qualityReport.input.integratedLoudnessLufs).toBeLessThan(0);
+    expect(Math.abs(result.qualityReport.output.integratedLoudnessLufs - result.profile.output.targetIntegratedLufs)).toBeLessThanOrEqual(1);
+    expect(result.qualityReport.output.estimatedTruePeakDbfs).toBeLessThanOrEqual(result.profile.output.peakCeilingDbfs + 0.1);
+    expect(read24BitPeak(result.wavBuffer)).toBeLessThanOrEqual(result.profile.output.peakCeilingDbfs + 0.1);
+    expect(result.qualityReport.releaseReadiness).not.toBe('blocked');
+    expect(result.profile.releaseNotes.some((note) => note.includes('Output quality report'))).toBe(true);
   });
 
   it('rejects compressed files instead of pretending server DSP was possible', async () => {

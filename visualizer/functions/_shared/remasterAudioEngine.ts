@@ -5,6 +5,8 @@ export interface ServerRemasterProfile {
     sampleRate: number;
     bitDepth: 24;
     peakCeilingDbfs: number;
+    targetIntegratedLufs: number;
+    maxPostGainDb: number;
   };
   eq: {
     highPassHz: number;
@@ -16,12 +18,38 @@ export interface ServerRemasterProfile {
   dynamics: {
     thresholdDb: number;
     ratio: number;
+    kneeDb: number;
+    attackSeconds: number;
+    releaseSeconds: number;
     makeupGainDb: number;
   };
   stereo: {
     widthScale: number;
   };
   releaseNotes: string[];
+}
+
+export interface RemasterQualityMetrics {
+  integratedLoudnessLufs: number;
+  rmsDbfs: number;
+  estimatedTruePeakDbfs: number;
+  samplePeakDbfs: number;
+  crestFactorDb: number;
+  dynamicRangeEstimateDb: number;
+  stereoWidth: number;
+  phaseCorrelation: number;
+  clippedSampleRatio: number;
+}
+
+export interface RemasterQualityReport {
+  input: RemasterQualityMetrics;
+  output: RemasterQualityMetrics;
+  targetIntegratedLufs: number;
+  peakCeilingDbfs: number;
+  loudnessLiftDb: number;
+  limiterGainReductionDb: number;
+  releaseReadiness: 'ready' | 'review' | 'blocked';
+  warnings: string[];
 }
 
 interface ParsedWav {
@@ -42,6 +70,7 @@ export interface RenderHighEndWavResult {
   fileName: string;
   mimeType: 'audio/wav';
   profile: ServerRemasterProfile;
+  qualityReport: RemasterQualityReport;
 }
 
 export class RemasterAudioUnsupportedError extends Error {
@@ -183,6 +212,16 @@ export const createServerRemasterProfile = (
   const peakCeilingDbfs = typeof ceiling === 'number' && Number.isFinite(ceiling)
     ? clamp(ceiling, -2, -0.8)
     : -1;
+  const targetIntegratedLufs = hotSource
+    ? -15
+    : bass > 0.58 || (analysis.classification?.danceabilityEstimate?.value ?? 0) > 0.58
+      ? -12.5
+      : -14;
+  const maxPostGainDb = hotSource
+    ? 0.75
+    : quietSource
+      ? 4.25
+      : 2.75;
   const airGainDb = round(clamp((0.52 - brightness) * 3.4 - harshness * 0.7, -0.8, 2.4), 2);
   const widthScale = wav.channels < 2 || phaseRisk
     ? 1
@@ -195,6 +234,8 @@ export const createServerRemasterProfile = (
       sampleRate: wav.sampleRate,
       bitDepth: 24,
       peakCeilingDbfs,
+      targetIntegratedLufs,
+      maxPostGainDb,
     },
     eq: {
       highPassHz: round(clamp(22 + muddiness * 18 + (bass > 0.75 ? 8 : 0), 22, 42), 1),
@@ -206,6 +247,9 @@ export const createServerRemasterProfile = (
     dynamics: {
       thresholdDb: hotSource ? -12 : quietSource ? -22 : -18,
       ratio: hotSource ? 1.25 : quietSource ? 1.9 : 1.55,
+      kneeDb: hotSource ? 8 : 6,
+      attackSeconds: hotSource ? 0.035 : 0.025,
+      releaseSeconds: quietSource ? 0.22 : 0.18,
       makeupGainDb: round(clamp(
         quietSource ? 1.4 + (Math.abs(integratedLufs) - 18) * 0.14 : hotSource ? 0.15 : 0.95,
         0,
@@ -217,6 +261,7 @@ export const createServerRemasterProfile = (
     },
     releaseNotes: [
       'Backend PCM remaster render: EQ, gentle dynamics, mono-safe stereo trim, peak-safe 24-bit WAV export.',
+      'Output quality report includes estimated integrated loudness, true peak, dynamics, stereo safety, and release readiness.',
       wav.bitDepth < 24 ? 'Source bit depth is below release target; export cannot recreate lost resolution.' : 'Source bit depth supports a high-resolution release render.',
       clippingOrLimited ? 'Source appears clipped or already limited, so limiter lift stays conservative.' : 'Source has enough peak headroom for a controlled release render.',
     ],
@@ -304,6 +349,10 @@ const processChannel = (channel: Float32Array, profile: ServerRemasterProfile) =
   const air = new Biquad('highshelf', profile.output.sampleRate, 10400, 0.7, profile.eq.airGainDb);
   const output = new Float32Array(channel.length);
   const makeup = dbToGain(profile.dynamics.makeupGainDb);
+  const attackCoeff = Math.exp(-1 / Math.max(1, profile.output.sampleRate * profile.dynamics.attackSeconds));
+  const releaseCoeff = Math.exp(-1 / Math.max(1, profile.output.sampleRate * profile.dynamics.releaseSeconds));
+  let detector = 0;
+  let smoothedReductionDb = 0;
 
   for (let i = 0; i < channel.length; i++) {
     let value = highPass.process(channel[i]);
@@ -312,19 +361,199 @@ const processChannel = (channel: Float32Array, profile: ServerRemasterProfile) =
     value = presence.process(value);
     value = air.process(value);
 
-    const db = gainToDb(Math.abs(value));
-    if (db > profile.dynamics.thresholdDb) {
-      const compressedDb = profile.dynamics.thresholdDb + (db - profile.dynamics.thresholdDb) / profile.dynamics.ratio;
-      value *= dbToGain(compressedDb - db);
-    }
+    const level = Math.abs(value);
+    detector = level > detector
+      ? attackCoeff * detector + (1 - attackCoeff) * level
+      : releaseCoeff * detector + (1 - releaseCoeff) * level;
 
-    output[i] = value * makeup;
+    const targetReductionDb = computeCompressorReductionDb(gainToDb(detector), profile);
+    const smoothing = targetReductionDb < smoothedReductionDb ? attackCoeff : releaseCoeff;
+    smoothedReductionDb = smoothing * smoothedReductionDb + (1 - smoothing) * targetReductionDb;
+
+    output[i] = value * dbToGain(smoothedReductionDb) * makeup;
   }
 
   return output;
 };
 
-const finalizeChannels = (channels: Float32Array[], profile: ServerRemasterProfile) => {
+const computeCompressorReductionDb = (levelDb: number, profile: ServerRemasterProfile) => {
+  const threshold = profile.dynamics.thresholdDb;
+  const ratio = Math.max(1, profile.dynamics.ratio);
+  const knee = Math.max(0.1, profile.dynamics.kneeDb);
+  const over = levelDb - threshold;
+  if (over <= -knee / 2) return 0;
+  if (over >= knee / 2) {
+    const compressedDb = threshold + over / ratio;
+    return compressedDb - levelDb;
+  }
+  const kneePosition = over + knee / 2;
+  return (1 / ratio - 1) * kneePosition * kneePosition / (2 * knee);
+};
+
+const createMix = (channels: Float32Array[]) => {
+  const frameCount = Math.min(...channels.map(channel => channel.length));
+  const mix = new Float32Array(frameCount);
+  for (let i = 0; i < frameCount; i++) {
+    let sum = 0;
+    for (const channel of channels) sum += channel[i] || 0;
+    mix[i] = sum / Math.max(1, channels.length);
+  }
+  return mix;
+};
+
+const percentile = (values: number[], p: number) => {
+  const finite = values.filter(Number.isFinite).sort((a, b) => a - b);
+  if (finite.length === 0) return 0;
+  const index = clamp(p, 0, 1) * (finite.length - 1);
+  const lower = Math.floor(index);
+  const upper = Math.ceil(index);
+  if (lower === upper) return finite[lower];
+  const weight = index - lower;
+  return finite[lower] * (1 - weight) + finite[upper] * weight;
+};
+
+const cubicInterpolate = (p0: number, p1: number, p2: number, p3: number, t: number) => {
+  const t2 = t * t;
+  const t3 = t2 * t;
+  return 0.5 * (
+    (2 * p1)
+    + (-p0 + p2) * t
+    + (2 * p0 - 5 * p1 + 4 * p2 - p3) * t2
+    + (-p0 + 3 * p1 - 3 * p2 + p3) * t3
+  );
+};
+
+const estimatePeakLinear = (channels: Float32Array[], oversample = false) => {
+  let peak = 0;
+  for (const channel of channels) {
+    for (let i = 0; i < channel.length; i++) {
+      peak = Math.max(peak, Math.abs(channel[i]));
+      if (oversample && i >= 1 && i + 2 < channel.length) {
+        peak = Math.max(
+          peak,
+          Math.abs(cubicInterpolate(channel[i - 1], channel[i], channel[i + 1], channel[i + 2], 0.25)),
+          Math.abs(cubicInterpolate(channel[i - 1], channel[i], channel[i + 1], channel[i + 2], 0.5)),
+          Math.abs(cubicInterpolate(channel[i - 1], channel[i], channel[i + 1], channel[i + 2], 0.75))
+        );
+      }
+    }
+  }
+  return peak;
+};
+
+const estimateGatedIntegratedLufs = (mix: Float32Array, sampleRate: number) => {
+  const highPass = new Biquad('highpass', sampleRate, 38, 0.5);
+  const highShelf = new Biquad('highshelf', sampleRate, 1500, 0.707, 4);
+  const filtered = new Float32Array(mix.length);
+  for (let i = 0; i < mix.length; i++) filtered[i] = highShelf.process(highPass.process(mix[i]));
+
+  const windowSize = Math.max(1, Math.floor(sampleRate * 0.4));
+  const hop = Math.max(1, Math.floor(sampleRate * 0.1));
+  const framePowers: number[] = [];
+  for (let start = 0; start < filtered.length; start += hop) {
+    const end = Math.min(filtered.length, start + windowSize);
+    let sumSquares = 0;
+    for (let i = start; i < end; i++) sumSquares += filtered[i] * filtered[i];
+    const meanSquare = sumSquares / Math.max(1, end - start);
+    const loudness = -0.691 + 10 * Math.log10(Math.max(meanSquare, Number.EPSILON));
+    if (loudness > -70) framePowers.push(meanSquare);
+    if (end === filtered.length) break;
+  }
+
+  if (framePowers.length === 0) return -120;
+  const ungatedPower = framePowers.reduce((sum, value) => sum + value, 0) / framePowers.length;
+  const relativeGate = -0.691 + 10 * Math.log10(Math.max(ungatedPower, Number.EPSILON)) - 10;
+  const gated = framePowers.filter((power) => {
+    const loudness = -0.691 + 10 * Math.log10(Math.max(power, Number.EPSILON));
+    return loudness >= relativeGate;
+  });
+  const finalPowers = gated.length > 0 ? gated : framePowers;
+  const integratedPower = finalPowers.reduce((sum, value) => sum + value, 0) / finalPowers.length;
+  return -0.691 + 10 * Math.log10(Math.max(integratedPower, Number.EPSILON));
+};
+
+const estimateDynamicRangeDb = (mix: Float32Array, sampleRate: number) => {
+  const frameSize = Math.max(1, Math.floor(sampleRate * 0.1));
+  const values: number[] = [];
+  for (let start = 0; start < mix.length; start += frameSize) {
+    const end = Math.min(mix.length, start + frameSize);
+    let sumSquares = 0;
+    for (let i = start; i < end; i++) sumSquares += mix[i] * mix[i];
+    const rms = Math.sqrt(sumSquares / Math.max(1, end - start));
+    const db = gainToDb(rms);
+    if (db > -60) values.push(db);
+  }
+  return values.length > 1 ? percentile(values, 0.95) - percentile(values, 0.1) : 0;
+};
+
+const estimateStereo = (channels: Float32Array[]) => {
+  if (channels.length < 2) return { stereoWidth: 0, phaseCorrelation: 1 };
+  const left = channels[0];
+  const right = channels[1];
+  const length = Math.min(left.length, right.length);
+  let sumL = 0;
+  let sumR = 0;
+  let sumLR = 0;
+  let midSquares = 0;
+  let sideSquares = 0;
+  for (let i = 0; i < length; i++) {
+    const l = left[i];
+    const r = right[i];
+    sumL += l * l;
+    sumR += r * r;
+    sumLR += l * r;
+    const mid = (l + r) * 0.5;
+    const side = (l - r) * 0.5;
+    midSquares += mid * mid;
+    sideSquares += side * side;
+  }
+  return {
+    stereoWidth: clamp(Math.sqrt(sideSquares / Math.max(Number.EPSILON, midSquares + sideSquares)), 0, 1),
+    phaseCorrelation: clamp(sumLR / Math.sqrt(Math.max(Number.EPSILON, sumL * sumR)), -1, 1),
+  };
+};
+
+const analyzeQualityMetrics = (channels: Float32Array[], sampleRate: number): RemasterQualityMetrics => {
+  const mix = createMix(channels);
+  let sumSquares = 0;
+  let clipped = 0;
+  for (let i = 0; i < mix.length; i++) {
+    const value = mix[i];
+    sumSquares += value * value;
+    if (Math.abs(value) >= 0.999) clipped++;
+  }
+  const rms = Math.sqrt(sumSquares / Math.max(1, mix.length));
+  const samplePeakLinear = estimatePeakLinear(channels, false);
+  const truePeakLinear = estimatePeakLinear(channels, true);
+  const rmsDbfs = gainToDb(rms);
+  const samplePeakDbfs = gainToDb(samplePeakLinear);
+  const estimatedTruePeakDbfs = gainToDb(truePeakLinear);
+  const stereo = estimateStereo(channels);
+
+  return {
+    integratedLoudnessLufs: round(estimateGatedIntegratedLufs(mix, sampleRate), 2),
+    rmsDbfs: round(rmsDbfs, 2),
+    estimatedTruePeakDbfs: round(estimatedTruePeakDbfs, 2),
+    samplePeakDbfs: round(samplePeakDbfs, 2),
+    crestFactorDb: round(estimatedTruePeakDbfs - rmsDbfs, 2),
+    dynamicRangeEstimateDb: round(estimateDynamicRangeDb(mix, sampleRate), 2),
+    stereoWidth: round(stereo.stereoWidth, 3),
+    phaseCorrelation: round(stereo.phaseCorrelation, 3),
+    clippedSampleRatio: round(clipped / Math.max(1, mix.length), 6),
+  };
+};
+
+const applyGain = (channels: Float32Array[], gain: number) => {
+  for (const channel of channels) {
+    for (let i = 0; i < channel.length; i++) channel[i] *= gain;
+  }
+};
+
+const finalizeChannels = (
+  channels: Float32Array[],
+  profile: ServerRemasterProfile,
+  inputMetrics: RemasterQualityMetrics
+) => {
   if (channels.length >= 2 && profile.stereo.widthScale !== 1) {
     const left = channels[0];
     const right = channels[1];
@@ -337,18 +566,50 @@ const finalizeChannels = (channels: Float32Array[], profile: ServerRemasterProfi
     }
   }
 
-  let peak = 0;
-  for (const channel of channels) {
-    for (let i = 0; i < channel.length; i++) peak = Math.max(peak, Math.abs(channel[i]));
-  }
-
+  const beforeFinal = analyzeQualityMetrics(channels, profile.output.sampleRate);
   const ceiling = dbToGain(profile.output.peakCeilingDbfs);
-  const scale = peak > 0 ? Math.min(ceiling / peak, 1.35) : 1;
+  const loudnessLiftDb = clamp(
+    profile.output.targetIntegratedLufs - beforeFinal.integratedLoudnessLufs,
+    -3,
+    profile.output.maxPostGainDb
+  );
+  applyGain(channels, dbToGain(loudnessLiftDb));
+
+  const postGainTruePeak = estimatePeakLinear(channels, true);
+  const limiterScale = postGainTruePeak > 0 ? Math.min(1, ceiling / postGainTruePeak) : 1;
+  const limiterGainReductionDb = limiterScale < 1 ? Math.abs(gainToDb(limiterScale)) : 0;
   for (const channel of channels) {
-    for (let i = 0; i < channel.length; i++) channel[i] = clamp(channel[i] * scale, -1, 1);
+    for (let i = 0; i < channel.length; i++) channel[i] = clamp(channel[i] * limiterScale, -1, 1);
   }
 
-  return channels;
+  const outputMetrics = analyzeQualityMetrics(channels, profile.output.sampleRate);
+  const warnings: string[] = [];
+  if (inputMetrics.clippedSampleRatio > 0.001) warnings.push('Input has digital clipping; release should be reviewed by ear.');
+  if (inputMetrics.phaseCorrelation < 0.15) warnings.push('Input stereo phase is risky; mono compatibility should be checked.');
+  if (limiterGainReductionDb > 3) warnings.push('Limiter reduction exceeded 3 dB; output may lose punch.');
+  if (outputMetrics.estimatedTruePeakDbfs > profile.output.peakCeilingDbfs + 0.1) warnings.push('Estimated true peak is above the requested ceiling.');
+  if (outputMetrics.integratedLoudnessLufs > profile.output.targetIntegratedLufs + 1.5) warnings.push('Output is louder than the selected target and may normalize down on streaming platforms.');
+
+  const releaseReadiness: RemasterQualityReport['releaseReadiness'] = outputMetrics.estimatedTruePeakDbfs > profile.output.peakCeilingDbfs + 0.2
+    || outputMetrics.clippedSampleRatio > 0.001
+    ? 'blocked'
+    : warnings.length > 0
+      ? 'review'
+      : 'ready';
+
+  return {
+    channels,
+    qualityReport: {
+      input: inputMetrics,
+      output: outputMetrics,
+      targetIntegratedLufs: profile.output.targetIntegratedLufs,
+      peakCeilingDbfs: profile.output.peakCeilingDbfs,
+      loudnessLiftDb: round(loudnessLiftDb, 2),
+      limiterGainReductionDb: round(limiterGainReductionDb, 2),
+      releaseReadiness,
+      warnings,
+    },
+  };
 };
 
 const encode24BitWav = (channels: Float32Array[], sampleRate: number) => {
@@ -405,15 +666,18 @@ export const renderHighEndWavOnServer = async ({
 }: RenderHighEndWavInput): Promise<RenderHighEndWavResult> => {
   const wav = parsePcmWav(await audioFile.arrayBuffer());
   const profile = createServerRemasterProfile(analysis, wav);
-  const processed = finalizeChannels(
+  const inputMetrics = analyzeQualityMetrics(wav.samples, wav.sampleRate);
+  const finalized = finalizeChannels(
     wav.samples.map(channel => processChannel(channel, profile)),
-    profile
+    profile,
+    inputMetrics
   );
 
   return {
-    wavBuffer: encode24BitWav(processed, profile.output.sampleRate),
+    wavBuffer: encode24BitWav(finalized.channels, profile.output.sampleRate),
     fileName: nameRemasteredWav(audioFile.name),
     mimeType: 'audio/wav',
     profile,
+    qualityReport: finalized.qualityReport,
   };
 };

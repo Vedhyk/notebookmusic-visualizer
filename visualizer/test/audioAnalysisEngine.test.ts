@@ -69,7 +69,7 @@ describe('analyzeUploadedTrack', () => {
       now: () => new Date('2026-05-21T12:34:56.000Z'),
     });
 
-    expect(result.analysisVersion).toBe('1.0.0');
+    expect(result.analysisVersion).toBe('1.1.0');
     expect(result.processingTimestamp).toBe('2026-05-21T12:34:56.000Z');
     expect(result.sourcePolicy.primarySource).toBe('audio_file');
     expect(result.validation.fileValidity.valid).toBe(true);
@@ -80,12 +80,15 @@ describe('analyzeUploadedTrack', () => {
     expect(result.measured.technical.channels.value).toBe(2);
     expect(result.measured.technical.codecContainer.codec).toBe('pcm_s16le');
     expect(result.measured.loudness.integratedLoudnessLufs.value).toBeTypeOf('number');
+    expect(result.measured.loudness.integratedLoudnessLufs.reason).toContain('K-weighted');
+    expect(result.measured.loudness.truePeakDbfs.reason).toContain('4x');
     expect(result.measured.dynamics.crestFactorDb.value).toBeGreaterThan(0);
     expect(result.measured.spectral.bassIntensity.score).toBeGreaterThan(0.35);
     expect(result.measured.stereo.stereoWidth.value).toBeGreaterThan(0);
     expect(result.musical.bpmCandidates[0]?.value).toBeGreaterThanOrEqual(110);
     expect(result.musical.bpmCandidates[0]?.value).toBeLessThanOrEqual(130);
     expect(result.classification.primaryGenreCandidates.length).toBeGreaterThan(0);
+    expect(result.classification.primaryGenreCandidates[0]?.explanation).toContain('reference-profile');
     expect(result.classification.energyScore.value).toBeGreaterThanOrEqual(1);
     expect(result.classification.energyScore.value).toBeLessThanOrEqual(10);
     expect(result.remasterStrategy.loudnessTargetGuidance.streamingTargetLufs).toBe(-14);
