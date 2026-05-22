@@ -10,7 +10,9 @@ import {
     Save,
     Trash2,
     BadgeInfo,
-    ChevronDown
+    ChevronDown,
+    Youtube,
+    UploadCloud
 } from 'lucide-react';
 import {
     RESOLUTION_OPTIONS,
@@ -236,6 +238,28 @@ export function ExportTab({
                             </div>
                             {lastOfflineExportReport.error && (
                                 <p className="mt-2 text-[10px] leading-relaxed text-red-200">{lastOfflineExportReport.error}</p>
+                            )}
+                            {lastOfflineExportReport.status === 'success' && (
+                                <div className="mt-3 grid grid-cols-2 gap-2">
+                                    <a
+                                        href="https://studio.youtube.com/channel/UCCSX3LI1rIw3c6BO80AaOjA/videos/upload?d=ud&filter=%5B%5D&sort=%7B%22columnType%22%3A%22date%22%2C%22sortOrder%22%3A%22DESCENDING%22%7D"
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                        className="flex items-center justify-center gap-1.5 rounded-lg bg-[#FF0000]/20 border border-[#FF0000]/30 px-2 py-2 text-[10px] font-bold text-[#FF0000] hover:bg-[#FF0000]/30 transition-all text-center"
+                                    >
+                                        <Youtube className="w-3.5 h-3.5" />
+                                        Upload to YouTube
+                                    </a>
+                                    <a
+                                        href="https://distrokid.com/new/"
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                        className="flex items-center justify-center gap-1.5 rounded-lg bg-emerald-500/20 border border-emerald-500/30 px-2 py-2 text-[10px] font-bold text-emerald-400 hover:bg-emerald-500/30 transition-all text-center"
+                                    >
+                                        <UploadCloud className="w-3.5 h-3.5" />
+                                        Upload to DistroKid
+                                    </a>
+                                </div>
                             )}
                         </div>
                     )}
