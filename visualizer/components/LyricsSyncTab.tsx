@@ -120,7 +120,7 @@ export const LyricsSyncTab: React.FC<LyricsSyncTabProps> = ({ onApplyLyrics }) =
             const result = await generateLrcFromAudio(
                 await fileToBase64(item.file),
                 item.file.type || 'audio/mp3',
-                false
+                'auto'
             );
 
             setQueue(prev => prev.map(i =>

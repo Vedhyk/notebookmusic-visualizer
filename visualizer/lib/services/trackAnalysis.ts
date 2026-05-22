@@ -19,7 +19,7 @@ export const analyzeTrackOnServer = async (
     body: formData,
   });
 
-  const payload = await response.json().catch(() => null);
+  const payload = await response.json().catch(() => null) as any;
   if (!response.ok) {
     throw new Error(payload?.error || `Track analysis failed with HTTP ${response.status}`);
   }

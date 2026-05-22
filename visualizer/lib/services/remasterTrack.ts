@@ -60,11 +60,15 @@ const readEngine = (headers: Headers): ServerRemasterResult['engine'] => {
 
 export const remasterTrackOnServer = async (
   file: File,
-  analysis: TrackAnalysisResult
+  analysis: TrackAnalysisResult,
+  options?: { referenceAnalysis?: TrackAnalysisResult }
 ): Promise<ServerRemasterResult> => {
   const formData = new FormData();
   formData.append('audio_file', file, file.name);
   formData.append('analysis', JSON.stringify(analysis));
+  if (options) {
+    formData.append('options', JSON.stringify(options));
+  }
 
   const response = await fetch('/api/remaster-track', {
     method: 'POST',
@@ -72,7 +76,7 @@ export const remasterTrackOnServer = async (
   });
 
   if (!response.ok) {
-    const payload = await response.json().catch(() => null);
+    const payload = await response.json().catch(() => null) as any;
     throw new ServerRemasterError(
       payload?.error || `Track remaster failed with HTTP ${response.status}`,
       response.status,

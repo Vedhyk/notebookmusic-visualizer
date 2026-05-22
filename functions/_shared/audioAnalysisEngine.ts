@@ -147,6 +147,7 @@ export interface TrackAnalysisResult {
       lowMidMuddiness: NumericScore;
       brightness: NumericScore;
       harshnessRisk: NumericScore;
+      spectralTilt?: Metric<number>;
     };
     stereo: {
       stereoWidth: Metric<number>;
@@ -302,6 +303,10 @@ interface SignalFeatures {
   stereoWidth: number;
   phaseCorrelation: number;
   noiseFloorDbfs: number;
+  mfcc: number[];
+  spectralFlux: number;
+  onsetDensity: number;
+  spectralTiltDbPerOctave: number;
 }
 
 const ANALYSIS_VERSION = '1.1.0';
@@ -332,6 +337,163 @@ const round = (value: number, decimals = 3) => Number(value.toFixed(decimals));
 const bytesToAscii = (bytes: Uint8Array, start: number, end: number) => String.fromCharCode(...bytes.slice(start, end));
 const dbFromLinear = (value: number) => value > 0 ? 20 * Math.log10(value) : -120;
 const linearFromDb = (db: number) => Math.pow(10, db / 20);
+
+// ─── MIR Feature Computation ─────────────────────────────────────────────────
+
+const MEL_BANDS = 40;
+const MFCC_COEFFICIENTS = 13;
+
+const melFromHz = (hz: number) => 2595 * Math.log10(1 + hz / 700);
+const hzFromMel = (mel: number) => 700 * (Math.pow(10, mel / 2595) - 1);
+
+const createMelFilterbank = (fftBins: number, sampleRate: number, numBands: number): Float32Array[] => {
+  const maxMel = melFromHz(sampleRate / 2);
+  const minMel = melFromHz(20);
+  const melPoints = new Float32Array(numBands + 2);
+  for (let i = 0; i < numBands + 2; i++) melPoints[i] = hzFromMel(minMel + (maxMel - minMel) * i / (numBands + 1));
+
+  const filterbank: Float32Array[] = [];
+  for (let band = 0; band < numBands; band++) {
+    const filter = new Float32Array(fftBins);
+    const startHz = melPoints[band];
+    const centerHz = melPoints[band + 1];
+    const endHz = melPoints[band + 2];
+    for (let bin = 0; bin < fftBins; bin++) {
+      const hz = (bin * sampleRate) / (fftBins * 2);
+      if (hz >= startHz && hz <= centerHz) {
+        filter[bin] = (hz - startHz) / Math.max(1e-6, centerHz - startHz);
+      } else if (hz > centerHz && hz <= endHz) {
+        filter[bin] = (endHz - hz) / Math.max(1e-6, endHz - centerHz);
+      }
+    }
+    filterbank.push(filter);
+  }
+  return filterbank;
+};
+
+const computeMfcc = (mix: Float32Array, sampleRate: number): number[] => {
+  const filterbank = createMelFilterbank(FFT_BINS, sampleRate, MEL_BANDS);
+  const hopSize = FFT_SIZE / 2;
+  const numFrames = Math.max(1, Math.floor((mix.length - FFT_SIZE) / hopSize));
+  const mfccAccum = new Float64Array(MFCC_COEFFICIENTS);
+  const real = new Float32Array(FFT_SIZE);
+  const imag = new Float32Array(FFT_SIZE);
+
+  for (let frame = 0; frame < numFrames; frame++) {
+    const offset = frame * hopSize;
+    real.fill(0); imag.fill(0);
+    for (let i = 0; i < FFT_SIZE && offset + i < mix.length; i++) {
+      real[i] = mix[offset + i] * HANN_WINDOW[i];
+    }
+    applyFft(real, imag);
+
+    // Compute magnitude spectrum
+    const magnitudes = new Float32Array(FFT_BINS);
+    for (let i = 0; i < FFT_BINS; i++) {
+      magnitudes[i] = Math.sqrt(real[i] * real[i] + imag[i] * imag[i]);
+    }
+
+    // Apply mel filterbank
+    const melEnergies = new Float32Array(MEL_BANDS);
+    for (let band = 0; band < MEL_BANDS; band++) {
+      let energy = 0;
+      for (let bin = 0; bin < FFT_BINS; bin++) energy += magnitudes[bin] * filterbank[band][bin];
+      melEnergies[band] = Math.log(Math.max(energy, 1e-10));
+    }
+
+    // DCT-II to get MFCCs
+    for (let k = 0; k < MFCC_COEFFICIENTS; k++) {
+      let sum = 0;
+      for (let n = 0; n < MEL_BANDS; n++) {
+        sum += melEnergies[n] * Math.cos(Math.PI * k * (n + 0.5) / MEL_BANDS);
+      }
+      mfccAccum[k] += sum;
+    }
+  }
+
+  // Average across frames
+  const mfcc: number[] = [];
+  for (let k = 0; k < MFCC_COEFFICIENTS; k++) mfcc.push(round(mfccAccum[k] / Math.max(1, numFrames), 4));
+  return mfcc;
+};
+
+const computeSpectralFluxAndOnsets = (mix: Float32Array, sampleRate: number): { flux: number; onsetDensity: number } => {
+  const hopSize = FFT_SIZE / 2;
+  const numFrames = Math.max(1, Math.floor((mix.length - FFT_SIZE) / hopSize));
+  if (numFrames < 2) return { flux: 0, onsetDensity: 0 };
+
+  const real = new Float32Array(FFT_SIZE);
+  const imag = new Float32Array(FFT_SIZE);
+  let prevMagnitudes = new Float32Array(FFT_BINS);
+  const fluxValues: number[] = [];
+
+  for (let frame = 0; frame < numFrames; frame++) {
+    const offset = frame * hopSize;
+    real.fill(0); imag.fill(0);
+    for (let i = 0; i < FFT_SIZE && offset + i < mix.length; i++) {
+      real[i] = mix[offset + i] * HANN_WINDOW[i];
+    }
+    applyFft(real, imag);
+
+    const magnitudes = new Float32Array(FFT_BINS);
+    for (let i = 0; i < FFT_BINS; i++) magnitudes[i] = Math.sqrt(real[i] * real[i] + imag[i] * imag[i]);
+
+    if (frame > 0) {
+      let flux = 0;
+      for (let i = 0; i < FFT_BINS; i++) {
+        const diff = magnitudes[i] - prevMagnitudes[i];
+        if (diff > 0) flux += diff; // half-wave rectified
+      }
+      fluxValues.push(flux);
+    }
+    prevMagnitudes = magnitudes;
+  }
+
+  if (fluxValues.length === 0) return { flux: 0, onsetDensity: 0 };
+
+  const sortedFlux = [...fluxValues].sort((a, b) => a - b);
+  const medianFlux = sortedFlux[Math.floor(sortedFlux.length / 2)];
+  const meanFlux = fluxValues.reduce((s, v) => s + v, 0) / fluxValues.length;
+  const threshold = medianFlux * 1.5;
+  const onsetCount = fluxValues.filter(v => v > threshold).length;
+  const durationSeconds = mix.length / sampleRate;
+
+  return {
+    flux: round(meanFlux, 4),
+    onsetDensity: round(onsetCount / Math.max(1, durationSeconds), 3),
+  };
+};
+
+const computeSpectralTilt = (
+  spectral: SignalFeatures['spectral'],
+): number => {
+  // Linear regression of log-energy vs log-frequency
+  const bands = [
+    { hz: 40, energy: spectral.sub },
+    { hz: 150, energy: spectral.bass },
+    { hz: 375, energy: spectral.lowMid },
+    { hz: 1000, energy: spectral.mid },
+    { hz: 3500, energy: spectral.presence },
+    { hz: 10000, energy: spectral.brilliance },
+  ];
+
+  const points = bands
+    .filter(b => b.energy > 1e-10)
+    .map(b => ({ x: Math.log2(b.hz), y: 10 * Math.log10(Math.max(b.energy, 1e-10)) }));
+
+  if (points.length < 3) return -3; // default pink noise assumption
+
+  const n = points.length;
+  let sumX = 0, sumY = 0, sumXY = 0, sumX2 = 0;
+  for (const p of points) {
+    sumX += p.x;
+    sumY += p.y;
+    sumXY += p.x * p.y;
+    sumX2 += p.x * p.x;
+  }
+  const slope = (n * sumXY - sumX * sumY) / Math.max(1e-10, n * sumX2 - sumX * sumX);
+  return round(slope, 2);
+};
 
 const metric = <T>(
   value: T | null,
@@ -603,6 +765,10 @@ const extractSignalFeatures = (wav: ParsedWav): SignalFeatures => {
   const noiseFloorDbfs = percentile(frameStats.map((frame) => frame.dbfs), 0.1);
   const intensityCurve = createIntensityCurve(frameStats, 48);
 
+  const mfcc = computeMfcc(mix, wav.sampleRate);
+  const spectralFluxResult = computeSpectralFluxAndOnsets(mix, wav.sampleRate);
+  const spectralTiltDbPerOctave = computeSpectralTilt(spectral);
+
   return {
     durationSeconds: wav.durationSeconds,
     sampleRate: wav.sampleRate,
@@ -632,6 +798,10 @@ const extractSignalFeatures = (wav: ParsedWav): SignalFeatures => {
     stereoWidth: stereo.width,
     phaseCorrelation: stereo.correlation,
     noiseFloorDbfs,
+    mfcc,
+    spectralFlux: spectralFluxResult.flux,
+    onsetDensity: spectralFluxResult.onsetDensity,
+    spectralTiltDbPerOctave,
   };
 };
 
@@ -1051,6 +1221,7 @@ const createMeasuredResult = (
         lowMidMuddiness: score(features.lowMidMuddiness, 0.74, 'Low-mid energy around 250-500 Hz that can mask clarity.'),
         brightness: score(features.brightness, 0.74, 'Presence and brilliance-band energy above 2 kHz.'),
         harshnessRisk: score(features.harshnessRisk, 0.68, 'Presence-band concentration that may become sharp after limiting.'),
+        spectralTilt: metric(round(features.spectralTiltDbPerOctave, 2), 'dB/octave', 0.72, 'measured', 'Spectral slope from linear regression of band energies across the frequency spectrum.'),
       },
       stereo: {
         stereoWidth: metric(round(features.stereoWidth, 3), 'ratio', features.channels > 1 ? 0.86 : 0.99, 'measured'),
@@ -1580,6 +1751,7 @@ type GenreReferenceProfile = {
     brightness: number;
     dynamics: number;
     vocal: number;
+    mfcc?: number[];
   };
   weights: {
     tempo: number;
@@ -1589,6 +1761,7 @@ type GenreReferenceProfile = {
     brightness: number;
     dynamics: number;
     vocal: number;
+    mfcc?: number;
   };
 };
 
@@ -1597,42 +1770,114 @@ const GENRE_REFERENCE_PROFILES: GenreReferenceProfile[] = [
     label: 'electronic / dance',
     tempoBpm: 124,
     tempoTolerance: 28,
-    vector: { energy: 0.72, danceability: 0.78, bass: 0.58, brightness: 0.46, dynamics: 0.42, vocal: 0.36 },
-    weights: { tempo: 0.2, energy: 0.14, danceability: 0.22, bass: 0.18, brightness: 0.08, dynamics: 0.08, vocal: 0.1 },
+    vector: { energy: 0.72, danceability: 0.78, bass: 0.58, brightness: 0.46, dynamics: 0.42, vocal: 0.36 , mfcc: [180, 20, -10, 5, 2, -2, 0, 0, 0, 0, 0, 0, 0] },
+    weights: { tempo: 0.2, energy: 0.14, danceability: 0.22, bass: 0.18, brightness: 0.08, dynamics: 0.08, vocal: 0.1 , mfcc: 0.15 },
   },
   {
     label: 'hip-hop / bass-forward',
     tempoBpm: 92,
     tempoTolerance: 34,
-    vector: { energy: 0.58, danceability: 0.58, bass: 0.72, brightness: 0.34, dynamics: 0.5, vocal: 0.5 },
-    weights: { tempo: 0.13, energy: 0.1, danceability: 0.14, bass: 0.28, brightness: 0.07, dynamics: 0.1, vocal: 0.18 },
+    vector: { energy: 0.58, danceability: 0.58, bass: 0.72, brightness: 0.34, dynamics: 0.5, vocal: 0.5 , mfcc: [170, 30, -5, 10, 0, 0, 0, 0, 0, 0, 0, 0, 0] },
+    weights: { tempo: 0.13, energy: 0.1, danceability: 0.14, bass: 0.28, brightness: 0.07, dynamics: 0.1, vocal: 0.18 , mfcc: 0.15 },
   },
   {
     label: 'pop / vocal-led',
     tempoBpm: 112,
     tempoTolerance: 42,
-    vector: { energy: 0.6, danceability: 0.56, bass: 0.42, brightness: 0.48, dynamics: 0.46, vocal: 0.68 },
-    weights: { tempo: 0.11, energy: 0.13, danceability: 0.12, bass: 0.08, brightness: 0.12, dynamics: 0.08, vocal: 0.36 },
+    vector: { energy: 0.6, danceability: 0.56, bass: 0.42, brightness: 0.48, dynamics: 0.46, vocal: 0.68 , mfcc: [160, 10, 15, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0] },
+    weights: { tempo: 0.11, energy: 0.13, danceability: 0.12, bass: 0.08, brightness: 0.12, dynamics: 0.08, vocal: 0.36 , mfcc: 0.15 },
   },
   {
     label: 'rock / alternative',
     tempoBpm: 128,
     tempoTolerance: 48,
-    vector: { energy: 0.66, danceability: 0.38, bass: 0.38, brightness: 0.62, dynamics: 0.68, vocal: 0.48 },
-    weights: { tempo: 0.08, energy: 0.13, danceability: 0.06, bass: 0.1, brightness: 0.25, dynamics: 0.24, vocal: 0.14 },
+    vector: { energy: 0.66, danceability: 0.38, bass: 0.38, brightness: 0.62, dynamics: 0.68, vocal: 0.48 , mfcc: [190, 5, -15, 15, 0, 0, 0, 0, 0, 0, 0, 0, 0] },
+    weights: { tempo: 0.08, energy: 0.13, danceability: 0.06, bass: 0.1, brightness: 0.25, dynamics: 0.24, vocal: 0.14 , mfcc: 0.15 },
   },
   {
     label: 'ambient / downtempo',
     tempoBpm: 76,
     tempoTolerance: 36,
-    vector: { energy: 0.22, danceability: 0.18, bass: 0.28, brightness: 0.32, dynamics: 0.28, vocal: 0.22 },
-    weights: { tempo: 0.12, energy: 0.28, danceability: 0.2, bass: 0.1, brightness: 0.1, dynamics: 0.16, vocal: 0.04 },
+    vector: { energy: 0.22, danceability: 0.18, bass: 0.28, brightness: 0.32, dynamics: 0.28, vocal: 0.22 , mfcc: [120, 25, -5, -5, 0, 0, 0, 0, 0, 0, 0, 0, 0] },
+    weights: { tempo: 0.12, energy: 0.28, danceability: 0.2, bass: 0.1, brightness: 0.1, dynamics: 0.16, vocal: 0.04 , mfcc: 0.15 },
+  },
+  {
+    label: 'r&b / soul',
+    tempoBpm: 95,
+    tempoTolerance: 30,
+    vector: { energy: 0.52, danceability: 0.54, bass: 0.55, brightness: 0.42, dynamics: 0.44, vocal: 0.72 , mfcc: [150, 15, 10, 5, 0, 0, 0, 0, 0, 0, 0, 0, 0] },
+    weights: { tempo: 0.12, energy: 0.1, danceability: 0.12, bass: 0.15, brightness: 0.08, dynamics: 0.08, vocal: 0.35 , mfcc: 0.15 },
+  },
+  {
+    label: 'classical / orchestral',
+    tempoBpm: null as unknown as number,
+    tempoTolerance: 60,
+    vector: { energy: 0.38, danceability: 0.12, bass: 0.22, brightness: 0.48, dynamics: 0.82, vocal: 0.18 , mfcc: [100, 40, -20, -5, 0, 0, 0, 0, 0, 0, 0, 0, 0] },
+    weights: { tempo: 0.04, energy: 0.12, danceability: 0.14, bass: 0.08, brightness: 0.14, dynamics: 0.34, vocal: 0.14 , mfcc: 0.15 },
+  },
+  {
+    label: 'jazz',
+    tempoBpm: 130,
+    tempoTolerance: 55,
+    vector: { energy: 0.42, danceability: 0.36, bass: 0.34, brightness: 0.52, dynamics: 0.72, vocal: 0.38 , mfcc: [130, 20, -5, 5, 0, 0, 0, 0, 0, 0, 0, 0, 0] },
+    weights: { tempo: 0.08, energy: 0.12, danceability: 0.08, bass: 0.1, brightness: 0.16, dynamics: 0.32, vocal: 0.14 , mfcc: 0.15 },
+  },
+  {
+    label: 'metal / hard-rock',
+    tempoBpm: 140,
+    tempoTolerance: 40,
+    vector: { energy: 0.88, danceability: 0.32, bass: 0.48, brightness: 0.72, dynamics: 0.58, vocal: 0.42 , mfcc: [200, 0, -25, 20, 0, 0, 0, 0, 0, 0, 0, 0, 0] },
+    weights: { tempo: 0.1, energy: 0.24, danceability: 0.04, bass: 0.14, brightness: 0.22, dynamics: 0.16, vocal: 0.1 , mfcc: 0.15 },
+  },
+  {
+    label: 'country',
+    tempoBpm: 118,
+    tempoTolerance: 38,
+    vector: { energy: 0.52, danceability: 0.44, bass: 0.32, brightness: 0.55, dynamics: 0.56, vocal: 0.65 , mfcc: [140, 15, 10, 10, 0, 0, 0, 0, 0, 0, 0, 0, 0] },
+    weights: { tempo: 0.12, energy: 0.1, danceability: 0.1, bass: 0.08, brightness: 0.14, dynamics: 0.12, vocal: 0.34 , mfcc: 0.15 },
+  },
+  {
+    label: 'singer-songwriter / acoustic',
+    tempoBpm: 105,
+    tempoTolerance: 45,
+    vector: { energy: 0.32, danceability: 0.22, bass: 0.24, brightness: 0.44, dynamics: 0.62, vocal: 0.75 , mfcc: [125, 20, 5, 5, 0, 0, 0, 0, 0, 0, 0, 0, 0] },
+    weights: { tempo: 0.06, energy: 0.14, danceability: 0.08, bass: 0.06, brightness: 0.12, dynamics: 0.18, vocal: 0.36 , mfcc: 0.15 },
+  },
+  {
+    label: 'lo-fi / chillhop',
+    tempoBpm: 85,
+    tempoTolerance: 20,
+    vector: { energy: 0.34, danceability: 0.48, bass: 0.52, brightness: 0.28, dynamics: 0.32, vocal: 0.28 , mfcc: [135, 35, 5, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0] },
+    weights: { tempo: 0.18, energy: 0.14, danceability: 0.18, bass: 0.2, brightness: 0.1, dynamics: 0.12, vocal: 0.08 , mfcc: 0.15 },
   },
 ];
 
 const featureSimilarity = (value: number, target: number, tolerance = 0.42) => (
   clamp(1 - Math.abs(value - target) / tolerance)
 );
+
+
+const cosineSimilarity = (a: number[], b: number[]) => {
+  let dotProduct = 0;
+  let normA = 0;
+  let normB = 0;
+  for (let i = 0; i < Math.min(a.length, b.length); i++) {
+    dotProduct += a[i] * b[i];
+    normA += a[i] * a[i];
+    normB += b[i] * b[i];
+  }
+  if (normA === 0 || normB === 0) return 0;
+  return dotProduct / (Math.sqrt(normA) * Math.sqrt(normB));
+};
+
+const mfccSimilarity = (measured: number[], reference: number[]) => {
+  // Compare shape ignoring MFCC0 (overall energy)
+  const a = measured.slice(1);
+  const b = reference.slice(1);
+  const sim = cosineSimilarity(a, b);
+  // Map [-1, 1] to [0, 1] 
+  return clamp((sim + 1) / 2);
+};
 
 const scoreGenreReferenceProfiles = (
   features: SignalFeatures,
@@ -1656,7 +1901,8 @@ const scoreGenreReferenceProfiles = (
       const tempoMatch = bpm && profile.tempoBpm
         ? clamp(1 - Math.abs(bpm - profile.tempoBpm) / profile.tempoTolerance)
         : 0.36;
-      const weightedScore =
+      let totalWeight = profile.weights.tempo + profile.weights.energy + profile.weights.danceability + profile.weights.bass + profile.weights.brightness + profile.weights.dynamics + profile.weights.vocal;
+      let weightedScore =
         tempoMatch * profile.weights.tempo +
         featureSimilarity(measured.energy, profile.vector.energy) * profile.weights.energy +
         featureSimilarity(measured.danceability, profile.vector.danceability) * profile.weights.danceability +
@@ -1664,6 +1910,13 @@ const scoreGenreReferenceProfiles = (
         featureSimilarity(measured.brightness, profile.vector.brightness) * profile.weights.brightness +
         featureSimilarity(measured.dynamics, profile.vector.dynamics) * profile.weights.dynamics +
         featureSimilarity(measured.vocal, profile.vector.vocal, 0.5) * profile.weights.vocal;
+
+      if (profile.vector.mfcc && profile.weights.mfcc) {
+        const mfccSim = mfccSimilarity(features.mfcc, profile.vector.mfcc);
+        weightedScore += mfccSim * profile.weights.mfcc;
+        totalWeight += profile.weights.mfcc;
+      }
+      weightedScore /= totalWeight;
       const coveragePenalty = bpm ? 0 : 0.08;
       const confidence = round(clamp(0.18 + weightedScore * 0.58 + bpmConfidence * 0.12 - coveragePenalty), 3);
       const evidence = [
@@ -1706,6 +1959,34 @@ const inferSubgenres = (genres: LabelCandidate[], features: SignalFeatures, bpm:
       label: 'bright / high-presence',
       confidence: 0.48,
       explanation: 'Presence and brilliance bands are elevated.',
+    });
+  }
+  if (genres.some((genre) => genre.label.includes('r&b') || genre.label.includes('soul'))) {
+    labels.push({
+      label: 'groove-oriented',
+      confidence: 0.44,
+      explanation: 'R&B/soul genre suggests groove-driven production style.',
+    });
+  }
+  if (genres.some((genre) => genre.label.includes('classical') || genre.label.includes('jazz'))) {
+    labels.push({
+      label: 'acoustic-natural',
+      confidence: 0.42,
+      explanation: 'Classical or jazz genre suggests acoustic/natural instrumentation.',
+    });
+  }
+  if (genres.some((genre) => genre.label.includes('metal'))) {
+    labels.push({
+      label: 'high-gain-distorted',
+      confidence: 0.48,
+      explanation: 'Metal genre suggests distorted, high-gain guitar production.',
+    });
+  }
+  if (genres.some((genre) => genre.label.includes('lo-fi'))) {
+    labels.push({
+      label: 'lofi-textured',
+      confidence: 0.46,
+      explanation: 'Lo-fi genre suggests intentionally degraded or warm texture.',
     });
   }
   return labels.slice(0, 4);

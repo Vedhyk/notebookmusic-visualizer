@@ -18,7 +18,7 @@ async function callGemini(path: string, payload: any): Promise<any> {
             body: JSON.stringify(payload),
         });
         if (!response.ok) {
-            const errBody = await response.json().catch(() => ({}));
+            const errBody = await response.json().catch(() => ({})) as any;
             throw new Error(errBody.error?.message || `HTTP error ${response.status}`);
         }
         return await response.json();
@@ -32,7 +32,7 @@ async function callGemini(path: string, payload: any): Promise<any> {
             body: JSON.stringify({ path, payload }),
         });
         if (!response.ok) {
-            const errBody = await response.json().catch(() => ({}));
+            const errBody = await response.json().catch(() => ({})) as any;
             throw new Error(errBody.error?.message || errBody.error || `HTTP error ${response.status}`);
         }
         return await response.json();

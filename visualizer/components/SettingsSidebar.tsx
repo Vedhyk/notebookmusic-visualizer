@@ -2,7 +2,7 @@ import React from 'react';
 import { AppState, TabName, Preset } from '../types';
 import { ExportLoadEstimate } from '../lib/export/exportLoadEstimate';
 import { ExportHealthReport } from '../lib/export/exportHealthReport';
-import type { OfflineExportReport } from '../hooks/useExportService';
+import type { OfflineExportReport } from '../hooks/useExportHealth';
 import { ControlGroup, FileButton, Label } from './ui/UIComponents';
 import {
     Folders,
@@ -32,6 +32,7 @@ interface SettingsSidebarProps {
     handlePlaylistLoad: (files: File[]) => void;
     handleLrcLoad: (file: File) => void;
     handleAssetLoad: (file: File, type: 'bg' | 'logo') => void;
+    handleReferenceLoad: (file: File) => void;
     lyricsLoaded: boolean;
     bgLoaded: boolean;
     logoLoaded: boolean;
@@ -59,6 +60,7 @@ export function SettingsSidebar({
     handlePlaylistLoad,
     handleLrcLoad,
     handleAssetLoad,
+    handleReferenceLoad,
     lyricsLoaded,
     bgLoaded,
     logoLoaded,
@@ -81,6 +83,15 @@ export function SettingsSidebar({
                         <FileButton id="f-lrc" icon={<FileText className="w-5 h-5" />} label="Lyrics" accept=".lrc,.txt" onChange={handleLrcLoad} isLoaded={lyricsLoaded} />
                         <FileButton id="f-bg" icon={<FileImage className="w-5 h-5" />} label="Background" accept="image/*,video/*" onChange={e => handleAssetLoad(e, 'bg')} isLoaded={bgLoaded} />
                         <FileButton id="f-logo" icon={<BadgeInfo className="w-5 h-5" />} label="Logo" accept="image/*" onChange={e => handleAssetLoad(e, 'logo')} isLoaded={logoLoaded} />
+                    </div>
+                    <div className="mt-3">
+                        <FileButton id="f-ref" icon={<Activity className="w-5 h-5" />} label="Reference Track Match (Next-Gen)" accept="audio/*" onChange={handleReferenceLoad} isLoaded={!!settings.referenceTrackAnalysis} />
+                        {settings.referenceTrackAnalysis && (
+                            <div className="mt-2 text-[10px] text-fuchsia-400 font-mono tracking-wider px-2 border-l-2 border-fuchsia-500/50">
+                                Target LUFS: {settings.referenceTrackAnalysis.measured?.loudness?.integratedLoudnessLufs?.value?.toFixed(1) || -14} dB<br/>
+                                Match Status: Active
+                            </div>
+                        )}
                     </div>
                 </ControlGroup>
 

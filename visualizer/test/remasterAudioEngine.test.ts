@@ -197,7 +197,7 @@ describe('renderHighEndWavOnServer', () => {
     expect(result.qualityReport.output.estimatedTruePeakDbfs).toBeLessThanOrEqual(result.profile.output.peakCeilingDbfs + 0.1);
     expect(read24BitPeak(result.wavBuffer)).toBeLessThanOrEqual(result.profile.output.peakCeilingDbfs + 0.1);
     expect(result.qualityReport.releaseReadiness).not.toBe('blocked');
-    expect(result.profile.releaseNotes.some((note) => note.includes('Output quality report'))).toBe(true);
+    expect(result.profile.releaseNotes.some((note) => note.includes('Genre-aware remaster'))).toBe(true);
   });
 
   it('adds measurable density for near-ceiling sources instead of returning matching macro meters', async () => {

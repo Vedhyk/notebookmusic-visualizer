@@ -184,6 +184,24 @@ export const useAudioPlayer = (showNotification?: (msg: string, type?: any) => v
         }
     }, [isPlaying, play]);
 
+    const setOverrideBuffer = useCallback((overrideBuffer: AudioBuffer | null) => {
+        const wasPlaying = isPlaying;
+        // calculate precise time to resume from
+        const now = audioCtxRef.current && wasPlaying 
+            ? audioCtxRef.current.currentTime - startTimeRef.current 
+            : pausedAtRef.current;
+            
+        pausedAtRef.current = now;
+        
+        // update the current target buffer
+        audioBufferRef.current = overrideBuffer || audioBuffer;
+        
+        // If we were playing, restart playback with the new buffer at the exact same position
+        if (wasPlaying) {
+            play(audioBufferRef.current!);
+        }
+    }, [isPlaying, audioBuffer, play]);
+
     const getPreciseTime = useCallback(() => {
         if (audioCtxRef.current && isPlaying) {
             return audioCtxRef.current.currentTime - startTimeRef.current;
@@ -244,6 +262,7 @@ export const useAudioPlayer = (showNotification?: (msg: string, type?: any) => v
         hasEnded,
         usingMic,
         startMic,
-        stopMic
+        stopMic,
+        setOverrideBuffer
     };
 };

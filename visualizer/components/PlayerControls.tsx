@@ -10,6 +10,10 @@ interface PlayerControlsProps {
     prevTrack: () => void;
     nextTrack: () => void;
     transparentMode?: boolean;
+    abTestActive?: boolean;
+    abTestGenerating?: boolean;
+    toggleABTest?: () => void;
+    hasAnalysis?: boolean;
 }
 
 export function PlayerControls({
@@ -20,7 +24,11 @@ export function PlayerControls({
     togglePlay,
     prevTrack,
     nextTrack,
-    transparentMode = false
+    transparentMode = false,
+    abTestActive = false,
+    abTestGenerating = false,
+    toggleABTest,
+    hasAnalysis = false
 }: PlayerControlsProps) {
     const formatTime = (time: number) => {
         const min = Math.floor(time / 60);
@@ -79,8 +87,25 @@ export function PlayerControls({
                             </button>
                         </div>
 
-                        <div className="flex-1 hidden sm:flex justify-end gap-3">
-                            {/* Empty space for balance or future volume/settings */}
+                        <div className="flex-1 hidden sm:flex justify-end items-center gap-3">
+                            {hasAnalysis && toggleABTest && (
+                                <div className="flex items-center gap-2">
+                                    <span className="text-[10px] font-bold text-neutral-500 uppercase tracking-widest">A/B Test</span>
+                                    <button
+                                        onClick={toggleABTest}
+                                        disabled={abTestGenerating}
+                                        className={`px-3 py-1.5 rounded-full text-[10px] font-bold tracking-wider uppercase transition-all duration-300 border ${
+                                            abTestGenerating 
+                                                ? 'bg-neutral-800 border-neutral-700 text-neutral-500 animate-pulse cursor-wait' 
+                                                : abTestActive 
+                                                    ? 'bg-fuchsia-600 border-fuchsia-500 text-white shadow-[0_0_15px_rgba(192,38,211,0.5)]' 
+                                                    : 'bg-white/5 border-white/10 text-neutral-400 hover:bg-white/10 hover:text-white'
+                                        }`}
+                                    >
+                                        {abTestGenerating ? 'Preparing...' : abTestActive ? 'Remastered' : 'Original'}
+                                    </button>
+                                </div>
+                            )}
                         </div>
                     </div>
                 </div>

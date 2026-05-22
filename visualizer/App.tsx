@@ -10,6 +10,8 @@ import { generateLrcFromAudio } from './lib/services/gemini';
 import { createRemasterActivatedState } from './lib/remaster/remasterActivation';
 import { renderHighEndRemaster } from './lib/remaster/audioRemaster';
 import { remasterTrackOnServer, ServerRemasterError } from './lib/services/remasterTrack';
+import { analyzeTrackOnServer } from './lib/services/trackAnalysis';
+import { Track } from './types';
 
 // Sub-components
 import { AppHeader } from './components/AppHeader';
@@ -30,6 +32,12 @@ export default function App() {
     const [activeTab, setActiveTab] = useState<'bg' | 'logo' | 'lyrics' | 'playlist'>('bg');
     const [activeRemasterTrackId, setActiveRemasterTrackId] = useState<string | null>(null);
     const [processingRemasterTrackId, setProcessingRemasterTrackId] = useState<string | null>(null);
+
+    // A/B Testing State
+    const [abTestActive, setAbTestActive] = useState(false);
+    const [abTestGenerating, setAbTestGenerating] = useState(false);
+    const remasteredBuffersRef = useRef<Record<string, AudioBuffer>>({});
+
     const isAdvancingRef = useRef(false);
 
     // 1. Audio Player Hook
@@ -48,7 +56,8 @@ export default function App() {
         suspend,
         resume,
         play,
-        hasEnded
+        hasEnded,
+        setOverrideBuffer
     } = useAudioPlayer(showNotification);
 
     // 2. Project State Hook
@@ -126,10 +135,27 @@ export default function App() {
         reader.readAsText(file);
     }, [setLyrics]);
 
+    const handleReferenceLoad = useCallback(async (file: File) => {
+        try {
+            showNotification('Analyzing reference track...', 'info');
+            const analysis = await analyzeTrackOnServer(file, undefined, null);
+            updateSetting('referenceTrackAnalysis', analysis);
+            showNotification('Reference track matched successfully.', 'success');
+        } catch (error: any) {
+            console.error(error);
+            showNotification(`Failed to load reference track: ${error.message}`, 'error');
+        }
+    }, [updateSetting, showNotification]);
+
     const playTrack = useCallback(async (index: number) => {
         if (index < 0 || index >= settings.playlist.length) return;
         const track = settings.playlist[index];
         updateSetting('currentTrackIndex', index);
+        
+        // Reset A/B test state for new track
+        setAbTestActive(false);
+        setOverrideBuffer(null);
+        
         try {
             const buffer = await loadAudioFile(track.file);
             if (track.lyricFile) {
@@ -142,7 +168,55 @@ export default function App() {
             console.error(error);
             showNotification("Failed to load track.", 'error');
         }
-    }, [settings.playlist, updateSetting, loadAudioFile, loadLrcFile, setLyrics, play, showNotification]);
+    }, [settings.playlist, updateSetting, loadAudioFile, loadLrcFile, setLyrics, play, showNotification, setAbTestActive, setOverrideBuffer]);
+
+    const toggleABTest = useCallback(async () => {
+        const track = settings.playlist[settings.currentTrackIndex];
+        if (!track || !track.analysis) {
+            showNotification('Track must be fully analyzed to preview remaster.', 'info');
+            return;
+        }
+        
+        if (abTestActive) {
+            setAbTestActive(false);
+            setOverrideBuffer(null);
+            showNotification('Switched to Original Audio', 'info');
+            return;
+        }
+
+        const cachedBuffer = remasteredBuffersRef.current[track.id];
+        if (cachedBuffer) {
+            setAbTestActive(true);
+            setOverrideBuffer(cachedBuffer);
+            showNotification('Switched to Remastered Audio', 'info');
+            return;
+        }
+
+        setAbTestGenerating(true);
+        try {
+            showNotification('Preparing remaster for A/B preview...', 'info');
+            const result = await renderHighEndRemaster(track.file, track.analysis, {
+                referenceAnalysis: settings.referenceTrackAnalysis
+            });
+            const arrayBuffer = await result.blob.arrayBuffer();
+            if (audioCtx) {
+                const buffer = await audioCtx.decodeAudioData(arrayBuffer);
+                remasteredBuffersRef.current[track.id] = buffer;
+                
+                // Ensure we haven't skipped to another track
+                if (settings.playlist[settings.currentTrackIndex]?.id === track.id) {
+                    setAbTestActive(true);
+                    setOverrideBuffer(buffer);
+                    showNotification('Switched to Remastered Audio', 'info');
+                }
+            }
+        } catch (e: any) {
+            console.error(e);
+            showNotification('Failed to prepare remaster preview: ' + e.message, 'error');
+        } finally {
+            setAbTestGenerating(false);
+        }
+    }, [abTestActive, settings.playlist, settings.currentTrackIndex, audioCtx, setOverrideBuffer, showNotification]);
 
     const handleGenerateLyrics = useCallback(async (index: number, syncMode: 'auto' | 'karaoke' | 1 | 2 | 3 = 'auto') => {
         const track = settings.playlist[index];
@@ -230,7 +304,9 @@ export default function App() {
                 if (!(serverError instanceof ServerRemasterError) || serverError.status !== 415) {
                     throw serverError;
                 }
-                result = await renderHighEndRemaster(track.file, track.analysis);
+                result = await renderHighEndRemaster(track.file, track.analysis, {
+                    referenceAnalysis: settings.referenceTrackAnalysis
+                });
             }
             const url = URL.createObjectURL(result.blob);
             const a = document.createElement('a');
@@ -479,6 +555,7 @@ export default function App() {
                             handlePlaylistLoad={handlePlaylistLoad}
                             handleLrcLoad={(file) => attachLrcToTrack(settings.currentTrackIndex, file, loadLrcFile)}
                             handleAssetLoad={handleAssetLoad}
+                            handleReferenceLoad={handleReferenceLoad}
                             lyricsLoaded={lyrics.length > 0}
                             bgLoaded={!!bgImage}
                             logoLoaded={!!logoImage}
@@ -522,6 +599,10 @@ export default function App() {
                                 prevTrack={() => playTrack(settings.currentTrackIndex - 1)}
                                 nextTrack={() => playTrack(settings.currentTrackIndex + 1)}
                                 transparentMode={settings.transparentMode}
+                                abTestActive={abTestActive}
+                                abTestGenerating={abTestGenerating}
+                                toggleABTest={toggleABTest}
+                                hasAnalysis={!!settings.playlist[settings.currentTrackIndex]?.analysis}
                             />
                         </div>
 

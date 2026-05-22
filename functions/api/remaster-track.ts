@@ -19,11 +19,21 @@ const parseAnalysis = (value: FormDataEntryValue | null): TrackAnalysisResult | 
   }
 };
 
+const parseOptions = (value: FormDataEntryValue | null): any => {
+  if (typeof value !== 'string' || !value.trim()) return undefined;
+  try {
+    return JSON.parse(value);
+  } catch {
+    return undefined;
+  }
+};
+
 export const onRequestPost: PagesFunction<RemasterTrackEnv> = async ({ request }) => {
   try {
     const formData = await request.formData();
     const audioFile = formData.get('audio_file');
     const analysis = parseAnalysis(formData.get('analysis'));
+    const options = parseOptions(formData.get('options'));
 
     if (!(audioFile instanceof File)) {
       return new Response(JSON.stringify({ error: "Missing multipart form field 'audio_file'." }), {
@@ -39,7 +49,7 @@ export const onRequestPost: PagesFunction<RemasterTrackEnv> = async ({ request }
       });
     }
 
-    const result = await renderHighEndWavOnServer({ audioFile, analysis });
+    const result = await renderHighEndWavOnServer({ audioFile, analysis, options });
     return new Response(result.wavBuffer, {
       status: 200,
       headers: {

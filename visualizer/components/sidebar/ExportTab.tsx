@@ -2,7 +2,7 @@ import React from 'react';
 import { AppState, Preset } from '../../types';
 import { ExportLoadEstimate } from '../../lib/export/exportLoadEstimate';
 import { ExportHealthReport } from '../../lib/export/exportHealthReport';
-import type { OfflineExportReport } from '../../hooks/useExportService';
+import type { OfflineExportReport } from '../../hooks/useExportHealth';
 import { ControlGroup, SliderRow, Select, Button, Label } from '../ui/UIComponents';
 import {
     LayoutGrid,

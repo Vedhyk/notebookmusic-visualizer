@@ -211,6 +211,7 @@ export interface AppState {
   showTracklist: boolean; // Visual toggle for the tracklist UI
   transparentMode: boolean; // UI Transparency Toggle
   playlistParams: PlaylistParams; // New grouped playlist parameters
+  referenceTrackAnalysis?: TrackAnalysisResult; // Next-Gen reference matching
 }
 
 export interface LyricWord {

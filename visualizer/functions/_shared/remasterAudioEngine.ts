@@ -1,5 +1,7 @@
 import type { TrackAnalysisResult } from './audioAnalysisEngine';
 
+// ─── Interfaces ──────────────────────────────────────────────────────────────
+
 export interface ServerRemasterProfile {
   output: {
     sampleRate: number;
@@ -26,7 +28,48 @@ export interface ServerRemasterProfile {
   stereo: {
     widthScale: number;
   };
+  genrePreset: string;
+  multibandDynamics: {
+    lowCrossoverHz: number;
+    highCrossoverHz: number;
+    low: BandDynamicsSettings;
+    mid: BandDynamicsSettings;
+    high: BandDynamicsSettings;
+  };
+  midSideEq: {
+    mid: { lowMidGainDb: number; presenceHz: number; presenceGainDb: number; airGainDb: number };
+    side: { lowMidGainDb: number; presenceGainDb: number; airGainDb: number };
+  };
+  tiltCorrectionDb: number;
+  saturation: { enabled: boolean; driveDb: number; mix: number };
+  limiter: { lookAheadMs: number; releaseMs: number };
   releaseNotes: string[];
+}
+
+interface BandDynamicsSettings {
+  thresholdDb: number;
+  ratio: number;
+  attackSeconds: number;
+  releaseSeconds: number;
+  makeupGainDb: number;
+}
+
+export interface GenreMasteringPreset {
+  label: string;
+  targetLufs: number;
+  eq: {
+    mid: { lowShelfGainDb: number; lowMidHz: number; lowMidGainDb: number; presenceHz: number; presenceGainDb: number; airGainDb: number };
+    side: { lowMidGainDb: number; presenceGainDb: number; airGainDb: number };
+    spectralTiltTarget: number;
+  };
+  dynamics: {
+    low: { thresholdDb: number; ratio: number; attackS: number; releaseS: number; makeupDb: number };
+    mid: { thresholdDb: number; ratio: number; attackS: number; releaseS: number; makeupDb: number };
+    high: { thresholdDb: number; ratio: number; attackS: number; releaseS: number; makeupDb: number };
+  };
+  stereo: { bassMonoHz: number; midWidth: number; highWidth: number };
+  limiter: { lookAheadMs: number; releaseMs: number };
+  saturation: { enabled: boolean; driveDb: number; mix: number };
 }
 
 export interface RemasterQualityMetrics {
@@ -73,6 +116,7 @@ interface ParsedWav {
 export interface RenderHighEndWavInput {
   audioFile: File;
   analysis: TrackAnalysisResult;
+  options?: { referenceAnalysis?: TrackAnalysisResult };
 }
 
 export interface RenderHighEndWavResult {
@@ -92,6 +136,8 @@ export class RemasterAudioUnsupportedError extends Error {
     this.name = 'RemasterAudioUnsupportedError';
   }
 }
+
+// ─── Utility Functions ───────────────────────────────────────────────────────
 
 const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value));
 const round = (value: number, decimals = 2) => Number(value.toFixed(decimals));
@@ -120,6 +166,232 @@ const bytesToAscii = (bytes: Uint8Array, start: number, end: number) => (
 const writeAscii = (view: DataView, offset: number, value: string) => {
   for (let i = 0; i < value.length; i++) view.setUint8(offset + i, value.charCodeAt(i));
 };
+
+// ─── Genre Mastering Presets ─────────────────────────────────────────────────
+
+const GENRE_MASTERING_PRESETS: Record<string, GenreMasteringPreset> = {
+  'electronic / dance': {
+    label: 'electronic / dance',
+    targetLufs: -11,
+    eq: {
+      mid: { lowShelfGainDb: 0.8, lowMidHz: 280, lowMidGainDb: -1.8, presenceHz: 3500, presenceGainDb: -0.6, airGainDb: 1.2 },
+      side: { lowMidGainDb: -0.4, presenceGainDb: 0.3, airGainDb: 1.8 },
+      spectralTiltTarget: -2.5,
+    },
+    dynamics: {
+      low: { thresholdDb: -16, ratio: 2.5, attackS: 0.04, releaseS: 0.12, makeupDb: 1.2 },
+      mid: { thresholdDb: -18, ratio: 2.8, attackS: 0.012, releaseS: 0.08, makeupDb: 1.5 },
+      high: { thresholdDb: -20, ratio: 2.0, attackS: 0.005, releaseS: 0.15, makeupDb: 0.8 },
+    },
+    stereo: { bassMonoHz: 120, midWidth: 1.04, highWidth: 1.12 },
+    limiter: { lookAheadMs: 5, releaseMs: 50 },
+    saturation: { enabled: true, driveDb: 2.5, mix: 0.15 },
+  },
+  'hip-hop / bass-forward': {
+    label: 'hip-hop / bass-forward',
+    targetLufs: -10,
+    eq: {
+      mid: { lowShelfGainDb: 1.4, lowMidHz: 300, lowMidGainDb: -1.2, presenceHz: 3200, presenceGainDb: 1.2, airGainDb: 0.6 },
+      side: { lowMidGainDb: -0.8, presenceGainDb: 0.2, airGainDb: 1.0 },
+      spectralTiltTarget: -2.0,
+    },
+    dynamics: {
+      low: { thresholdDb: -14, ratio: 3.0, attackS: 0.035, releaseS: 0.1, makeupDb: 1.8 },
+      mid: { thresholdDb: -16, ratio: 2.5, attackS: 0.015, releaseS: 0.08, makeupDb: 1.2 },
+      high: { thresholdDb: -22, ratio: 1.8, attackS: 0.006, releaseS: 0.12, makeupDb: 0.5 },
+    },
+    stereo: { bassMonoHz: 100, midWidth: 1.02, highWidth: 1.08 },
+    limiter: { lookAheadMs: 5, releaseMs: 40 },
+    saturation: { enabled: true, driveDb: 3.0, mix: 0.12 },
+  },
+  'pop / vocal-led': {
+    label: 'pop / vocal-led',
+    targetLufs: -13,
+    eq: {
+      mid: { lowShelfGainDb: 0.4, lowMidHz: 260, lowMidGainDb: -1.5, presenceHz: 4200, presenceGainDb: 1.0, airGainDb: 1.5 },
+      side: { lowMidGainDb: -0.6, presenceGainDb: -0.3, airGainDb: 2.0 },
+      spectralTiltTarget: -3.0,
+    },
+    dynamics: {
+      low: { thresholdDb: -18, ratio: 2.2, attackS: 0.03, releaseS: 0.12, makeupDb: 0.8 },
+      mid: { thresholdDb: -16, ratio: 2.8, attackS: 0.01, releaseS: 0.1, makeupDb: 1.4 },
+      high: { thresholdDb: -20, ratio: 2.0, attackS: 0.005, releaseS: 0.14, makeupDb: 0.6 },
+    },
+    stereo: { bassMonoHz: 100, midWidth: 1.03, highWidth: 1.10 },
+    limiter: { lookAheadMs: 5, releaseMs: 60 },
+    saturation: { enabled: false, driveDb: 0, mix: 0 },
+  },
+  'rock / alternative': {
+    label: 'rock / alternative',
+    targetLufs: -12,
+    eq: {
+      mid: { lowShelfGainDb: 0.6, lowMidHz: 250, lowMidGainDb: -2.0, presenceHz: 4800, presenceGainDb: 0.8, airGainDb: 1.8 },
+      side: { lowMidGainDb: -0.4, presenceGainDb: 0.4, airGainDb: 1.4 },
+      spectralTiltTarget: -2.8,
+    },
+    dynamics: {
+      low: { thresholdDb: -16, ratio: 2.8, attackS: 0.035, releaseS: 0.1, makeupDb: 1.0 },
+      mid: { thresholdDb: -18, ratio: 3.0, attackS: 0.01, releaseS: 0.08, makeupDb: 1.6 },
+      high: { thresholdDb: -18, ratio: 2.2, attackS: 0.004, releaseS: 0.12, makeupDb: 0.8 },
+    },
+    stereo: { bassMonoHz: 110, midWidth: 1.05, highWidth: 1.14 },
+    limiter: { lookAheadMs: 4, releaseMs: 45 },
+    saturation: { enabled: true, driveDb: 2.0, mix: 0.18 },
+  },
+  'ambient / downtempo': {
+    label: 'ambient / downtempo',
+    targetLufs: -17,
+    eq: {
+      mid: { lowShelfGainDb: 0.3, lowMidHz: 240, lowMidGainDb: -0.6, presenceHz: 3800, presenceGainDb: 0.3, airGainDb: 1.6 },
+      side: { lowMidGainDb: -0.2, presenceGainDb: 0.2, airGainDb: 2.2 },
+      spectralTiltTarget: -4.0,
+    },
+    dynamics: {
+      low: { thresholdDb: -22, ratio: 1.6, attackS: 0.05, releaseS: 0.18, makeupDb: 0.3 },
+      mid: { thresholdDb: -24, ratio: 1.5, attackS: 0.025, releaseS: 0.2, makeupDb: 0.2 },
+      high: { thresholdDb: -26, ratio: 1.4, attackS: 0.01, releaseS: 0.22, makeupDb: 0.1 },
+    },
+    stereo: { bassMonoHz: 80, midWidth: 1.06, highWidth: 1.16 },
+    limiter: { lookAheadMs: 8, releaseMs: 120 },
+    saturation: { enabled: false, driveDb: 0, mix: 0 },
+  },
+  'r&b / soul': {
+    label: 'r&b / soul',
+    targetLufs: -12,
+    eq: {
+      mid: { lowShelfGainDb: 1.0, lowMidHz: 280, lowMidGainDb: -1.0, presenceHz: 3600, presenceGainDb: 1.2, airGainDb: 1.0 },
+      side: { lowMidGainDb: -0.5, presenceGainDb: 0, airGainDb: 1.4 },
+      spectralTiltTarget: -2.8,
+    },
+    dynamics: {
+      low: { thresholdDb: -16, ratio: 2.4, attackS: 0.035, releaseS: 0.12, makeupDb: 1.0 },
+      mid: { thresholdDb: -16, ratio: 2.6, attackS: 0.012, releaseS: 0.1, makeupDb: 1.2 },
+      high: { thresholdDb: -22, ratio: 1.8, attackS: 0.006, releaseS: 0.14, makeupDb: 0.4 },
+    },
+    stereo: { bassMonoHz: 100, midWidth: 1.04, highWidth: 1.10 },
+    limiter: { lookAheadMs: 5, releaseMs: 55 },
+    saturation: { enabled: true, driveDb: 1.5, mix: 0.10 },
+  },
+  'classical / orchestral': {
+    label: 'classical / orchestral',
+    targetLufs: -20,
+    eq: {
+      mid: { lowShelfGainDb: 0.2, lowMidHz: 220, lowMidGainDb: -0.4, presenceHz: 4000, presenceGainDb: 0.3, airGainDb: 1.2 },
+      side: { lowMidGainDb: -0.2, presenceGainDb: 0.3, airGainDb: 1.6 },
+      spectralTiltTarget: -4.5,
+    },
+    dynamics: {
+      low: { thresholdDb: -24, ratio: 1.4, attackS: 0.06, releaseS: 0.25, makeupDb: 0.2 },
+      mid: { thresholdDb: -26, ratio: 1.3, attackS: 0.03, releaseS: 0.3, makeupDb: 0.1 },
+      high: { thresholdDb: -28, ratio: 1.2, attackS: 0.015, releaseS: 0.3, makeupDb: 0.1 },
+    },
+    stereo: { bassMonoHz: 80, midWidth: 1.0, highWidth: 1.04 },
+    limiter: { lookAheadMs: 10, releaseMs: 200 },
+    saturation: { enabled: false, driveDb: 0, mix: 0 },
+  },
+  'jazz': {
+    label: 'jazz',
+    targetLufs: -18,
+    eq: {
+      mid: { lowShelfGainDb: 0.3, lowMidHz: 240, lowMidGainDb: -0.5, presenceHz: 3800, presenceGainDb: 0.5, airGainDb: 1.4 },
+      side: { lowMidGainDb: -0.3, presenceGainDb: 0.3, airGainDb: 1.8 },
+      spectralTiltTarget: -3.8,
+    },
+    dynamics: {
+      low: { thresholdDb: -20, ratio: 1.8, attackS: 0.04, releaseS: 0.18, makeupDb: 0.4 },
+      mid: { thresholdDb: -22, ratio: 1.6, attackS: 0.02, releaseS: 0.2, makeupDb: 0.3 },
+      high: { thresholdDb: -24, ratio: 1.5, attackS: 0.01, releaseS: 0.22, makeupDb: 0.2 },
+    },
+    stereo: { bassMonoHz: 80, midWidth: 1.03, highWidth: 1.08 },
+    limiter: { lookAheadMs: 8, releaseMs: 150 },
+    saturation: { enabled: false, driveDb: 0, mix: 0 },
+  },
+  'metal / hard-rock': {
+    label: 'metal / hard-rock',
+    targetLufs: -10,
+    eq: {
+      mid: { lowShelfGainDb: 0.8, lowMidHz: 300, lowMidGainDb: -2.5, presenceHz: 5200, presenceGainDb: 0.6, airGainDb: 1.4 },
+      side: { lowMidGainDb: -0.6, presenceGainDb: 0.5, airGainDb: 1.2 },
+      spectralTiltTarget: -2.2,
+    },
+    dynamics: {
+      low: { thresholdDb: -14, ratio: 3.2, attackS: 0.03, releaseS: 0.08, makeupDb: 1.4 },
+      mid: { thresholdDb: -14, ratio: 3.5, attackS: 0.008, releaseS: 0.06, makeupDb: 2.0 },
+      high: { thresholdDb: -16, ratio: 2.5, attackS: 0.003, releaseS: 0.1, makeupDb: 1.0 },
+    },
+    stereo: { bassMonoHz: 120, midWidth: 1.06, highWidth: 1.16 },
+    limiter: { lookAheadMs: 3, releaseMs: 30 },
+    saturation: { enabled: true, driveDb: 4.0, mix: 0.20 },
+  },
+  'country': {
+    label: 'country',
+    targetLufs: -13,
+    eq: {
+      mid: { lowShelfGainDb: 0.4, lowMidHz: 250, lowMidGainDb: -1.2, presenceHz: 4400, presenceGainDb: 0.8, airGainDb: 1.6 },
+      side: { lowMidGainDb: -0.3, presenceGainDb: 0.2, airGainDb: 1.8 },
+      spectralTiltTarget: -3.2,
+    },
+    dynamics: {
+      low: { thresholdDb: -18, ratio: 2.0, attackS: 0.035, releaseS: 0.12, makeupDb: 0.6 },
+      mid: { thresholdDb: -18, ratio: 2.4, attackS: 0.012, releaseS: 0.1, makeupDb: 1.0 },
+      high: { thresholdDb: -20, ratio: 1.8, attackS: 0.005, releaseS: 0.14, makeupDb: 0.4 },
+    },
+    stereo: { bassMonoHz: 100, midWidth: 1.03, highWidth: 1.10 },
+    limiter: { lookAheadMs: 5, releaseMs: 70 },
+    saturation: { enabled: false, driveDb: 0, mix: 0 },
+  },
+  'singer-songwriter / acoustic': {
+    label: 'singer-songwriter / acoustic',
+    targetLufs: -16,
+    eq: {
+      mid: { lowShelfGainDb: 0.2, lowMidHz: 240, lowMidGainDb: -0.8, presenceHz: 4000, presenceGainDb: 0.6, airGainDb: 1.8 },
+      side: { lowMidGainDb: -0.3, presenceGainDb: -0.2, airGainDb: 2.0 },
+      spectralTiltTarget: -3.5,
+    },
+    dynamics: {
+      low: { thresholdDb: -20, ratio: 1.8, attackS: 0.04, releaseS: 0.16, makeupDb: 0.4 },
+      mid: { thresholdDb: -20, ratio: 2.0, attackS: 0.015, releaseS: 0.14, makeupDb: 0.6 },
+      high: { thresholdDb: -22, ratio: 1.6, attackS: 0.008, releaseS: 0.18, makeupDb: 0.3 },
+    },
+    stereo: { bassMonoHz: 80, midWidth: 1.02, highWidth: 1.06 },
+    limiter: { lookAheadMs: 6, releaseMs: 100 },
+    saturation: { enabled: false, driveDb: 0, mix: 0 },
+  },
+  'lo-fi / chillhop': {
+    label: 'lo-fi / chillhop',
+    targetLufs: -14,
+    eq: {
+      mid: { lowShelfGainDb: 0.8, lowMidHz: 280, lowMidGainDb: -0.6, presenceHz: 3400, presenceGainDb: -0.4, airGainDb: -0.2 },
+      side: { lowMidGainDb: -0.2, presenceGainDb: -0.2, airGainDb: 0.6 },
+      spectralTiltTarget: -2.5,
+    },
+    dynamics: {
+      low: { thresholdDb: -16, ratio: 2.2, attackS: 0.035, releaseS: 0.12, makeupDb: 0.8 },
+      mid: { thresholdDb: -18, ratio: 2.0, attackS: 0.015, releaseS: 0.1, makeupDb: 0.6 },
+      high: { thresholdDb: -24, ratio: 1.4, attackS: 0.01, releaseS: 0.16, makeupDb: 0.2 },
+    },
+    stereo: { bassMonoHz: 100, midWidth: 1.04, highWidth: 1.08 },
+    limiter: { lookAheadMs: 6, releaseMs: 80 },
+    saturation: { enabled: true, driveDb: 2.0, mix: 0.22 },
+  },
+};
+
+const DEFAULT_PRESET = GENRE_MASTERING_PRESETS['pop / vocal-led'];
+
+export const resolveGenrePreset = (analysis: TrackAnalysisResult): GenreMasteringPreset => {
+  const candidates = analysis.classification?.primaryGenreCandidates || [];
+  const topGenre = candidates[0];
+  if (!topGenre || topGenre.confidence < 0.30) return DEFAULT_PRESET;
+  const label = topGenre.label.toLowerCase();
+  for (const [key, preset] of Object.entries(GENRE_MASTERING_PRESETS)) {
+    const keyParts = key.split(' / ');
+    const labelParts = label.split(' / ');
+    if (keyParts.some(k => labelParts.some(l => l.includes(k) || k.includes(l)))) return preset;
+  }
+  return DEFAULT_PRESET;
+};
+
+// ─── WAV Parsing ─────────────────────────────────────────────────────────────
 
 const readPcmSample = (view: DataView, offset: number, bitDepth: number, audioFormat: number) => {
   if (audioFormat === 3 && bitDepth === 32) return clamp(view.getFloat32(offset, true), -1, 1);
@@ -197,88 +469,9 @@ const parsePcmWav = (buffer: ArrayBuffer): ParsedWav => {
   return { sampleRate, channels, bitDepth, audioFormat, samples };
 };
 
-export const createServerRemasterProfile = (
-  analysis: TrackAnalysisResult,
-  wav: ParsedWav
-): ServerRemasterProfile => {
-  const spectral = analysis.measured?.spectral;
-  const loudness = analysis.measured?.loudness;
-  const stereo = analysis.measured?.stereo;
-  const risks = analysis.measured?.risks;
-  const bass = readScore(spectral?.bassIntensity, 0.45);
-  const muddiness = readScore(spectral?.lowMidMuddiness, 0.35);
-  const brightness = readScore(spectral?.brightness, 0.4);
-  const harshness = readScore(spectral?.harshnessRisk, 0.3);
-  const integratedLufs = readMetric(loudness?.integratedLoudnessLufs, -16);
-  const truePeakDbfs = readMetric(loudness?.truePeakDbfs, -3);
-  const stereoWidth = readMetric(stereo?.stereoWidth, 0.5);
-  const phaseCorrelation = readMetric(stereo?.phaseCorrelation, 0.55);
-  const clippingOrLimited = readsAsRisk(risks?.clippingOrOverLimitingRisk) || truePeakDbfs > -0.5;
-  const phaseRisk = readsAsRisk(risks?.phaseRisk) || phaseCorrelation < 0.12;
-  const noisy = readsAsRisk(risks?.noiseRisk);
-  const quietSource = integratedLufs < -18;
-  const hotSource = integratedLufs > -11 || clippingOrLimited;
-  const ceiling = analysis.remasterStrategy?.loudnessTargetGuidance?.truePeakCeilingDbtp;
-  const peakCeilingDbfs = typeof ceiling === 'number' && Number.isFinite(ceiling)
-    ? clamp(ceiling, -2, -0.8)
-    : -1;
-  const targetIntegratedLufs = hotSource
-    ? -15
-    : bass > 0.58 || (analysis.classification?.danceabilityEstimate?.value ?? 0) > 0.58
-      ? -12.5
-      : -14;
-  const maxPostGainDb = hotSource
-    ? 0.75
-    : quietSource
-      ? 4.25
-      : 2.75;
-  const airGainDb = round(clamp((0.52 - brightness) * 3.4 - harshness * 0.7, -0.8, 2.4), 2);
-  const widthScale = wav.channels < 2 || phaseRisk
-    ? 1
-    : stereoWidth < 0.38
-      ? round(clamp(1.08 + (0.38 - stereoWidth) * 0.28, 1, 1.18), 2)
-      : round(clamp(1.02 - Math.max(0, stereoWidth - 0.78) * 0.2, 0.98, 1.06), 2);
+// ─── DSP Core: Biquad Filter ────────────────────────────────────────────────
 
-  return {
-    output: {
-      sampleRate: wav.sampleRate,
-      bitDepth: 24,
-      peakCeilingDbfs,
-      targetIntegratedLufs,
-      maxPostGainDb,
-    },
-    eq: {
-      highPassHz: round(clamp(22 + muddiness * 18 + (bass > 0.75 ? 8 : 0), 22, 42), 1),
-      lowShelfGainDb: round(clamp((0.42 - bass) * 3.2 - (muddiness > 0.65 ? 0.4 : 0), -1.4, 2.2), 2),
-      lowMidGainDb: round(clamp(-muddiness * 3.2 + (bass < 0.28 ? 0.35 : 0), -3.4, 0.25), 2),
-      presenceGainDb: round(clamp((0.42 - harshness) * 2.6 + (brightness < 0.32 ? 0.4 : 0), -1.5, 1.6), 2),
-      airGainDb: noisy ? Math.min(airGainDb, 0.75) : airGainDb,
-    },
-    dynamics: {
-      thresholdDb: hotSource ? -12 : quietSource ? -22 : -18,
-      ratio: hotSource ? 1.25 : quietSource ? 1.9 : 1.55,
-      kneeDb: hotSource ? 8 : 6,
-      attackSeconds: hotSource ? 0.035 : 0.025,
-      releaseSeconds: quietSource ? 0.22 : 0.18,
-      makeupGainDb: round(clamp(
-        quietSource ? 1.4 + (Math.abs(integratedLufs) - 18) * 0.14 : hotSource ? 0.15 : 0.95,
-        0,
-        hotSource ? 0.45 : 2.6
-      ), 2),
-    },
-    stereo: {
-      widthScale,
-    },
-    releaseNotes: [
-      'Backend PCM remaster render: EQ, gentle dynamics, mono-safe stereo trim, peak-safe 24-bit WAV export.',
-      'Output quality report includes estimated integrated loudness, true peak, dynamics, stereo safety, and release readiness.',
-      wav.bitDepth < 24 ? 'Source bit depth is below release target; export cannot recreate lost resolution.' : 'Source bit depth supports a high-resolution release render.',
-      clippingOrLimited ? 'Source appears clipped or already limited, so limiter lift stays conservative.' : 'Source has enough peak headroom for a controlled release render.',
-    ],
-  };
-};
-
-class Biquad {
+export class Biquad {
   private b0 = 1;
   private b1 = 0;
   private b2 = 0;
@@ -287,8 +480,25 @@ class Biquad {
   private z1 = 0;
   private z2 = 0;
 
-  constructor(type: 'highpass' | 'lowshelf' | 'peaking' | 'highshelf', sampleRate: number, frequency: number, q = 0.707, gainDb = 0) {
-    const omega = 2 * Math.PI * clamp(frequency, 10, sampleRate * 0.45) / sampleRate;
+  private type: 'highpass' | 'lowpass' | 'lowshelf' | 'peaking' | 'highshelf' | 'bandpass';
+  private sampleRate: number;
+  private frequency: number;
+  private q: number;
+
+  constructor(type: 'highpass' | 'lowpass' | 'lowshelf' | 'peaking' | 'highshelf' | 'bandpass', sampleRate: number, frequency: number, q = 0.707, gainDb = 0) {
+    this.type = type;
+    this.sampleRate = sampleRate;
+    this.frequency = frequency;
+    this.q = q;
+    this.updateCoefficients(gainDb);
+  }
+
+  public setGain(gainDb: number) {
+    this.updateCoefficients(gainDb);
+  }
+
+  private updateCoefficients(gainDb: number) {
+    const omega = 2 * Math.PI * clamp(this.frequency, 10, this.sampleRate * 0.45) / this.sampleRate;
     const sin = Math.sin(omega);
     const cos = Math.cos(omega);
     let b0 = 1;
@@ -298,16 +508,32 @@ class Biquad {
     let a1 = 0;
     let a2 = 0;
 
-    if (type === 'highpass') {
-      const alpha = sin / (2 * q);
+    if (this.type === 'highpass') {
+      const alpha = sin / (2 * this.q);
       b0 = (1 + cos) / 2;
       b1 = -(1 + cos);
       b2 = (1 + cos) / 2;
       a0 = 1 + alpha;
       a1 = -2 * cos;
       a2 = 1 - alpha;
-    } else if (type === 'peaking') {
-      const alpha = sin / (2 * q);
+    } else if (this.type === 'bandpass') {
+      const alpha = sin / (2 * this.q);
+      b0 = alpha;
+      b1 = 0;
+      b2 = -alpha;
+      a0 = 1 + alpha;
+      a1 = -2 * cos;
+      a2 = 1 - alpha;
+    } else if (this.type === 'lowpass') {
+      const alpha = sin / (2 * this.q);
+      b0 = (1 - cos) / 2;
+      b1 = 1 - cos;
+      b2 = (1 - cos) / 2;
+      a0 = 1 + alpha;
+      a1 = -2 * cos;
+      a2 = 1 - alpha;
+    } else if (this.type === 'peaking') {
+      const alpha = sin / (2 * this.q);
       const amp = Math.pow(10, gainDb / 40);
       b0 = 1 + alpha * amp;
       b1 = -2 * cos;
@@ -319,7 +545,7 @@ class Biquad {
       const amp = Math.pow(10, gainDb / 40);
       const alpha = sin / Math.SQRT2;
       const shelf = 2 * Math.sqrt(amp) * alpha;
-      if (type === 'lowshelf') {
+      if (this.type === 'lowshelf') {
         b0 = amp * ((amp + 1) - (amp - 1) * cos + shelf);
         b1 = 2 * amp * ((amp - 1) - (amp + 1) * cos);
         b2 = amp * ((amp + 1) - (amp - 1) * cos - shelf);
@@ -351,54 +577,553 @@ class Biquad {
   }
 }
 
-const processChannel = (channel: Float32Array, profile: ServerRemasterProfile) => {
-  const highPass = new Biquad('highpass', profile.output.sampleRate, profile.eq.highPassHz, 0.7);
-  const lowShelf = new Biquad('lowshelf', profile.output.sampleRate, 95, 0.7, profile.eq.lowShelfGainDb);
-  const lowMid = new Biquad('peaking', profile.output.sampleRate, 260, 0.9, profile.eq.lowMidGainDb);
-  const presence = new Biquad('peaking', profile.output.sampleRate, 3900, 1.15, profile.eq.presenceGainDb);
-  const air = new Biquad('highshelf', profile.output.sampleRate, 10400, 0.7, profile.eq.airGainDb);
-  const output = new Float32Array(channel.length);
-  const makeup = dbToGain(profile.dynamics.makeupGainDb);
-  const attackCoeff = Math.exp(-1 / Math.max(1, profile.output.sampleRate * profile.dynamics.attackSeconds));
-  const releaseCoeff = Math.exp(-1 / Math.max(1, profile.output.sampleRate * profile.dynamics.releaseSeconds));
-  let detector = 0;
-  let smoothedReductionDb = 0;
+// ─── DSP: Adaptive Dynamic EQ ─────────────────────────────────────────────────
 
-  for (let i = 0; i < channel.length; i++) {
-    let value = highPass.process(channel[i]);
-    value = lowShelf.process(value);
-    value = lowMid.process(value);
-    value = presence.process(value);
-    value = air.process(value);
+export class DynamicEQBand {
+  private filter: Biquad;
+  private detector: Biquad;
+  private thresholdDb: number;
+  private ratio: number;
+  private attackCoef: number;
+  private releaseCoef: number;
+  private envelope = 0;
+  private maxCutDb: number;
+  private currentGainDb = 0;
+  private sampleCounter = 0;
+  private updateRate = 32;
 
-    const level = Math.abs(value);
+  constructor(sampleRate: number, frequency: number, q: number, thresholdDb: number, ratio: number, attackS: number, releaseS: number, maxCutDb: number) {
+    this.filter = new Biquad('peaking', sampleRate, frequency, q, 0);
+    this.detector = new Biquad('bandpass', sampleRate, frequency, q, 0);
+    this.thresholdDb = thresholdDb;
+    this.ratio = ratio;
+    this.attackCoef = Math.exp(-1 / (attackS * sampleRate));
+    this.releaseCoef = Math.exp(-1 / (releaseS * sampleRate));
+    this.maxCutDb = maxCutDb;
+  }
+
+  process(sample: number): number {
+    // Envelope follower on the bandpass detector
+    const det = this.detector.process(sample);
+    const absDet = Math.abs(det);
+    
+    if (absDet > this.envelope) {
+      this.envelope = this.attackCoef * this.envelope + (1 - this.attackCoef) * absDet;
+    } else {
+      this.envelope = this.releaseCoef * this.envelope + (1 - this.releaseCoef) * absDet;
+    }
+
+    if (this.sampleCounter++ >= this.updateRate) {
+      this.sampleCounter = 0;
+      const envDb = this.envelope > 0.000001 ? 20 * Math.log10(this.envelope) : -100;
+      let targetGainDb = 0;
+      
+      if (envDb > this.thresholdDb) {
+        const excess = envDb - this.thresholdDb;
+        targetGainDb = -(excess * (1 - 1 / this.ratio));
+        if (targetGainDb < this.maxCutDb) targetGainDb = this.maxCutDb;
+      }
+      
+      // Update filter coefficients smoothly if changed
+      if (Math.abs(targetGainDb - this.currentGainDb) > 0.05) {
+        // Simple smoothing for coefficient updates
+        this.currentGainDb = this.currentGainDb * 0.8 + targetGainDb * 0.2;
+        this.filter.setGain(this.currentGainDb);
+      }
+    }
+
+    return this.filter.process(sample);
+  }
+}
+
+// ─── DSP: Linkwitz-Riley 4th-Order Crossover ────────────────────────────────
+
+class LinkwitzRileyFilter {
+  private f1: Biquad;
+  private f2: Biquad;
+
+  constructor(type: 'highpass' | 'lowpass', sampleRate: number, frequency: number) {
+    this.f1 = new Biquad(type, sampleRate, frequency, 0.707);
+    this.f2 = new Biquad(type, sampleRate, frequency, 0.707);
+  }
+
+  process(sample: number): number {
+    return this.f2.process(this.f1.process(sample));
+  }
+}
+
+// ─── DSP: 3-Band Multiband Compressor ───────────────────────────────────────
+
+class MultibandCompressor {
+  private lowLP: LinkwitzRileyFilter;
+  private midHP: LinkwitzRileyFilter;
+  private midLP: LinkwitzRileyFilter;
+  private highHP: LinkwitzRileyFilter;
+  private lowDetector = 0;
+  private midDetector = 0;
+  private highDetector = 0;
+  private lowReduction = 0;
+  private midReduction = 0;
+  private highReduction = 0;
+  private lowAttack: number;
+  private lowRelease: number;
+  private midAttack: number;
+  private midRelease: number;
+  private highAttack: number;
+  private highRelease: number;
+  private lowSettings: BandDynamicsSettings;
+  private midSettings: BandDynamicsSettings;
+  private highSettings: BandDynamicsSettings;
+
+  constructor(sampleRate: number, lowCrossover: number, highCrossover: number, settings: ServerRemasterProfile['multibandDynamics']) {
+    this.lowLP = new LinkwitzRileyFilter('lowpass', sampleRate, lowCrossover);
+    this.midHP = new LinkwitzRileyFilter('highpass', sampleRate, lowCrossover);
+    this.midLP = new LinkwitzRileyFilter('lowpass', sampleRate, highCrossover);
+    this.highHP = new LinkwitzRileyFilter('highpass', sampleRate, highCrossover);
+    this.lowSettings = settings.low;
+    this.midSettings = settings.mid;
+    this.highSettings = settings.high;
+    this.lowAttack = Math.exp(-1 / Math.max(1, sampleRate * settings.low.attackSeconds));
+    this.lowRelease = Math.exp(-1 / Math.max(1, sampleRate * settings.low.releaseSeconds));
+    this.midAttack = Math.exp(-1 / Math.max(1, sampleRate * settings.mid.attackSeconds));
+    this.midRelease = Math.exp(-1 / Math.max(1, sampleRate * settings.mid.releaseSeconds));
+    this.highAttack = Math.exp(-1 / Math.max(1, sampleRate * settings.high.attackSeconds));
+    this.highRelease = Math.exp(-1 / Math.max(1, sampleRate * settings.high.releaseSeconds));
+  }
+
+  process(sample: number): number {
+    const low = this.lowLP.process(sample);
+    const mid = this.midLP.process(this.midHP.process(sample));
+    const high = this.highHP.process(sample);
+    return this.compressBand(low, 'low') + this.compressBand(mid, 'mid') + this.compressBand(high, 'high');
+  }
+
+  private compressBand(sample: number, band: 'low' | 'mid' | 'high'): number {
+    const level = Math.abs(sample);
+    const settings = band === 'low' ? this.lowSettings : band === 'mid' ? this.midSettings : this.highSettings;
+    const attackCoeff = band === 'low' ? this.lowAttack : band === 'mid' ? this.midAttack : this.highAttack;
+    const releaseCoeff = band === 'low' ? this.lowRelease : band === 'mid' ? this.midRelease : this.highRelease;
+
+    let detector = band === 'low' ? this.lowDetector : band === 'mid' ? this.midDetector : this.highDetector;
     detector = level > detector
       ? attackCoeff * detector + (1 - attackCoeff) * level
       : releaseCoeff * detector + (1 - releaseCoeff) * level;
 
-    const targetReductionDb = computeCompressorReductionDb(gainToDb(detector), profile);
-    const smoothing = targetReductionDb < smoothedReductionDb ? attackCoeff : releaseCoeff;
-    smoothedReductionDb = smoothing * smoothedReductionDb + (1 - smoothing) * targetReductionDb;
+    if (band === 'low') this.lowDetector = detector;
+    else if (band === 'mid') this.midDetector = detector;
+    else this.highDetector = detector;
 
-    output[i] = value * dbToGain(smoothedReductionDb) * makeup;
+    const levelDb = gainToDb(detector);
+    const over = levelDb - settings.thresholdDb;
+    let reductionDb = 0;
+    if (over > 0) reductionDb = over - over / Math.max(1, settings.ratio);
+
+    let smoothed = band === 'low' ? this.lowReduction : band === 'mid' ? this.midReduction : this.highReduction;
+    const smoothCoeff = reductionDb > smoothed ? attackCoeff : releaseCoeff;
+    smoothed = smoothCoeff * smoothed + (1 - smoothCoeff) * reductionDb;
+
+    if (band === 'low') this.lowReduction = smoothed;
+    else if (band === 'mid') this.midReduction = smoothed;
+    else this.highReduction = smoothed;
+
+    return sample * dbToGain(-smoothed) * dbToGain(settings.makeupGainDb);
+  }
+}
+
+// ─── DSP: Look-Ahead Brickwall Limiter ──────────────────────────────────────
+
+class LookAheadLimiter {
+  private buffer: Float32Array;
+  private gainBuffer: Float32Array;
+  private bufferSize: number;
+  private writePos = 0;
+  private readPos = 0;
+  private ceiling: number;
+  private releaseCoeff: number;
+  private currentGain = 1;
+  private maxReductionDb = 0;
+  private filled = 0;
+
+  constructor(sampleRate: number, ceilingDbfs: number, lookAheadMs: number, releaseMs: number) {
+    this.bufferSize = Math.max(1, Math.ceil(sampleRate * lookAheadMs / 1000));
+    this.buffer = new Float32Array(this.bufferSize);
+    this.gainBuffer = new Float32Array(this.bufferSize).fill(1);
+    this.ceiling = dbToGain(ceilingDbfs);
+    this.releaseCoeff = Math.exp(-1 / Math.max(1, sampleRate * releaseMs / 1000));
+  }
+
+  process(sample: number): number {
+    this.buffer[this.writePos] = sample;
+    this.filled = Math.min(this.filled + 1, this.bufferSize);
+
+    // Find peak in look-ahead window
+    let peak = 0;
+    for (let i = 0; i < this.filled; i++) {
+      peak = Math.max(peak, Math.abs(this.buffer[i]));
+    }
+
+    const targetGain = peak > this.ceiling ? this.ceiling / peak : 1;
+
+    // Instant attack, smooth release
+    if (targetGain < this.currentGain) {
+      this.currentGain = targetGain;
+    } else {
+      this.currentGain = this.releaseCoeff * this.currentGain + (1 - this.releaseCoeff) * targetGain;
+    }
+    this.currentGain = Math.min(1, this.currentGain);
+    this.gainBuffer[this.writePos] = this.currentGain;
+
+    const delayed = this.buffer[this.readPos];
+    const gain = this.gainBuffer[this.readPos];
+    if (gain < 1) {
+      const reductionDb = Math.abs(gainToDb(gain));
+      this.maxReductionDb = Math.max(this.maxReductionDb, reductionDb);
+    }
+
+    this.writePos = (this.writePos + 1) % this.bufferSize;
+    this.readPos = (this.readPos + 1) % this.bufferSize;
+
+    return delayed * gain;
+  }
+
+  getMaxReductionDb(): number { return this.maxReductionDb; }
+}
+
+// ─── DSP: TPDF Dithering ────────────────────────────────────────────────────
+
+let ditherState = 1;
+const xorshift32 = () => {
+  ditherState ^= ditherState << 13;
+  ditherState ^= ditherState >> 17;
+  ditherState ^= ditherState << 5;
+  return ditherState;
+};
+
+const tpdfDither = (bitDepth: number): number => {
+  const scale = 1.0 / (1 << (bitDepth - 1));
+  const r1 = xorshift32() / 2147483648;
+  const r2 = xorshift32() / 2147483648;
+  return (r1 + r2 - 1) * scale;
+};
+
+// ─── DSP: Harmonic Saturation ───────────────────────────────────────────────
+
+const applySaturation = (sample: number, driveDb: number, mix: number): number => {
+  if (mix <= 0 || driveDb <= 0) return sample;
+  const drive = dbToGain(driveDb);
+  const driven = sample * drive;
+  const tanhDrive = Math.tanh(drive);
+  const saturated = tanhDrive > 0 ? Math.tanh(driven) / tanhDrive : driven;
+  return sample * (1 - mix) + saturated * mix;
+};
+
+// ─── DSP: Spectral Tilt Correction ──────────────────────────────────────────
+
+const applySpectralTilt = (channel: Float32Array, sampleRate: number, tiltCorrectionDb: number): Float32Array => {
+  if (Math.abs(tiltCorrectionDb) < 0.1) return channel;
+  const gainDb = clamp(tiltCorrectionDb * 2.5, -4, 4);
+  const tiltFilter = new Biquad('highshelf', sampleRate, 1000, 0.707, gainDb);
+  const output = new Float32Array(channel.length);
+  for (let i = 0; i < channel.length; i++) output[i] = tiltFilter.process(channel[i]);
+  return output;
+};
+
+// ─── DSP: 4× Sinc True Peak Detection ──────────────────────────────────────
+
+const SINC_KERNEL_HALF = 4;
+const sincKernels = (() => {
+  const phases = 3; // 3 intermediate phases → 4× total
+  const kernels: Float32Array[] = [];
+  for (let p = 0; p < phases; p++) {
+    const kernel = new Float32Array(SINC_KERNEL_HALF * 2);
+    const offset = (p + 1) / (phases + 1);
+    for (let i = 0; i < kernel.length; i++) {
+      const x = i - SINC_KERNEL_HALF + offset;
+      const sinc = Math.abs(x) < 1e-6 ? 1 : Math.sin(Math.PI * x) / (Math.PI * x);
+      const win = 0.5 * (1 + Math.cos(Math.PI * (i - SINC_KERNEL_HALF + offset) / SINC_KERNEL_HALF));
+      kernel[i] = sinc * win;
+    }
+    kernels.push(kernel);
+  }
+  return kernels;
+})();
+
+const estimatePeakLinear = (channels: Float32Array[], oversample = false) => {
+  let peak = 0;
+  for (const channel of channels) {
+    for (let i = 0; i < channel.length; i++) {
+      peak = Math.max(peak, Math.abs(channel[i]));
+      if (oversample && i >= SINC_KERNEL_HALF && i + SINC_KERNEL_HALF < channel.length) {
+        for (const kernel of sincKernels) {
+          let acc = 0;
+          for (let k = 0; k < kernel.length; k++) {
+            acc += channel[i - SINC_KERNEL_HALF + k] * kernel[k];
+          }
+          peak = Math.max(peak, Math.abs(acc));
+        }
+      }
+    }
+  }
+  return peak;
+};
+
+// ─── Profile Creation ────────────────────────────────────────────────────────
+
+export const createServerRemasterProfile = (
+  analysis: TrackAnalysisResult,
+  wav: ParsedWav,
+  options?: { referenceAnalysis?: TrackAnalysisResult }
+): ServerRemasterProfile => {
+  const preset = resolveGenrePreset(analysis);
+  const spectral = analysis.measured?.spectral;
+  const loudness = analysis.measured?.loudness;
+  const stereo = analysis.measured?.stereo;
+  const risks = analysis.measured?.risks;
+  const bass = readScore(spectral?.bassIntensity, 0.45);
+  const muddiness = readScore(spectral?.lowMidMuddiness, 0.35);
+  const brightness = readScore(spectral?.brightness, 0.4);
+  const harshness = readScore(spectral?.harshnessRisk, 0.3);
+  const integratedLufs = readMetric(loudness?.integratedLoudnessLufs, -16);
+  const truePeakDbfs = readMetric(loudness?.truePeakDbfs, -3);
+  const stereoWidth = readMetric(stereo?.stereoWidth, 0.5);
+  const phaseCorrelation = readMetric(stereo?.phaseCorrelation, 0.55);
+  const clippingOrLimited = readsAsRisk(risks?.clippingOrOverLimitingRisk) || truePeakDbfs > -0.5;
+  const phaseRisk = readsAsRisk(risks?.phaseRisk) || phaseCorrelation < 0.12;
+  const noisy = readsAsRisk(risks?.noiseRisk);
+  const quietSource = integratedLufs < -18;
+  const hotSource = integratedLufs > -11 || clippingOrLimited;
+  const ceiling = analysis.remasterStrategy?.loudnessTargetGuidance?.truePeakCeilingDbtp;
+  const peakCeilingDbfs = typeof ceiling === 'number' && Number.isFinite(ceiling)
+    ? clamp(ceiling, -2, -0.8)
+    : -1;
+
+  let baseTargetLufs = preset.targetLufs;
+  if (options?.referenceAnalysis) {
+    const refLufs = readMetric(options.referenceAnalysis.measured?.loudness?.integratedLoudnessLufs, -14);
+    baseTargetLufs = clamp(refLufs, -20, -9);
+  }
+
+  // Genre-aware (or reference) loudness target with hot/quiet source override
+  const targetIntegratedLufs = hotSource && !options?.referenceAnalysis
+    ? Math.min(-15, baseTargetLufs)
+    : baseTargetLufs;
+
+  const maxPostGainDb = hotSource ? 0.75 : quietSource ? 8 : 4;
+
+  // Genre-aware EQ with measured-feature corrections
+  const midPreset = preset.eq.mid;
+  const sidePreset = preset.eq.side;
+  const muddinessCorrection = muddiness > 0.55 ? -(muddiness - 0.55) * 3.0 : 0;
+  const brightnessCorrection = brightness < 0.28 ? (0.28 - brightness) * 2.0 : 0;
+  const harshCorrection = harshness > 0.6 ? -(harshness - 0.6) * 2.0 : 0;
+
+  const airGainDb = round(clamp(midPreset.airGainDb + brightnessCorrection - harshness * 0.3, -0.8, 2.8), 2);
+
+  // Stereo: phase-safe, frequency-dependent width from preset
+  const midWidth = phaseRisk ? 0.96 : preset.stereo.midWidth;
+  const highWidth = phaseRisk ? 0.94 : preset.stereo.highWidth;
+  const widthScale = phaseRisk ? 0.96
+    : wav.channels < 2 ? 1
+    : round(clamp((midWidth + highWidth) / 2, 0.94, 1.18), 2);
+
+  // Spectral tilt correction (target - estimated measured)
+  const measuredTilt = readMetric((analysis.measured?.spectral as any)?.spectralTilt, -3.0);
+  const tiltCorrectionDb = round(clamp(preset.eq.spectralTiltTarget - measuredTilt, -3, 3), 2);
+
+  // Multiband dynamics from preset, adjusted for source condition
+  const hotScale = hotSource ? 0.5 : 1;
+  const quietScale = quietSource ? 1.3 : 1;
+  const dynamicsScale = hotSource ? hotScale : quietScale;
+
+  return {
+    output: {
+      sampleRate: wav.sampleRate,
+      bitDepth: 24,
+      peakCeilingDbfs,
+      targetIntegratedLufs,
+      maxPostGainDb,
+    },
+    eq: {
+      highPassHz: round(clamp(22 + muddiness * 18 + (bass > 0.75 ? 8 : 0), 22, 42), 1),
+      lowShelfGainDb: round(clamp(midPreset.lowShelfGainDb + (0.42 - bass) * 1.5, -1.4, 2.2), 2),
+      lowMidGainDb: round(clamp(midPreset.lowMidGainDb + muddinessCorrection, -4.0, 0.5), 2),
+      presenceGainDb: round(clamp(midPreset.presenceGainDb + harshCorrection + brightnessCorrection * 0.5, -2.0, 2.0), 2),
+      airGainDb: noisy ? Math.min(airGainDb, 0.75) : airGainDb,
+    },
+    dynamics: {
+      thresholdDb: hotSource ? -12 : quietSource ? -22 : -18,
+      ratio: hotSource ? 1.25 : quietSource ? 1.9 : 1.55,
+      kneeDb: hotSource ? 8 : 6,
+      attackSeconds: hotSource ? 0.035 : 0.025,
+      releaseSeconds: quietSource ? 0.22 : 0.18,
+      makeupGainDb: round(clamp(
+        quietSource ? 1.4 + (Math.abs(integratedLufs) - 18) * 0.14 : hotSource ? 0.15 : 0.95,
+        0, hotSource ? 0.45 : 2.6
+      ), 2),
+    },
+    stereo: { widthScale },
+    genrePreset: preset.label,
+    multibandDynamics: {
+      lowCrossoverHz: 120,
+      highCrossoverHz: 5000,
+      low: {
+        thresholdDb: round(preset.dynamics.low.thresholdDb * dynamicsScale, 1),
+        ratio: round(preset.dynamics.low.ratio * (hotSource ? 0.7 : 1), 2),
+        attackSeconds: preset.dynamics.low.attackS,
+        releaseSeconds: preset.dynamics.low.releaseS,
+        makeupGainDb: round(preset.dynamics.low.makeupDb * dynamicsScale, 2),
+      },
+      mid: {
+        thresholdDb: round(preset.dynamics.mid.thresholdDb * dynamicsScale, 1),
+        ratio: round(preset.dynamics.mid.ratio * (hotSource ? 0.7 : 1), 2),
+        attackSeconds: preset.dynamics.mid.attackS,
+        releaseSeconds: preset.dynamics.mid.releaseS,
+        makeupGainDb: round(preset.dynamics.mid.makeupDb * dynamicsScale, 2),
+      },
+      high: {
+        thresholdDb: round(preset.dynamics.high.thresholdDb * dynamicsScale, 1),
+        ratio: round(preset.dynamics.high.ratio * (hotSource ? 0.7 : 1), 2),
+        attackSeconds: preset.dynamics.high.attackS,
+        releaseSeconds: preset.dynamics.high.releaseS,
+        makeupGainDb: round(preset.dynamics.high.makeupDb * dynamicsScale, 2),
+      },
+    },
+    midSideEq: {
+      mid: {
+        lowMidGainDb: round(midPreset.lowMidGainDb + muddinessCorrection, 2),
+        presenceHz: midPreset.presenceHz,
+        presenceGainDb: round(midPreset.presenceGainDb + harshCorrection, 2),
+        airGainDb: round(noisy ? Math.min(midPreset.airGainDb, 0.75) : midPreset.airGainDb, 2),
+      },
+      side: {
+        lowMidGainDb: round(sidePreset.lowMidGainDb + muddinessCorrection * 0.5, 2),
+        presenceGainDb: round(sidePreset.presenceGainDb + harshCorrection * 0.5, 2),
+        airGainDb: round(noisy ? Math.min(sidePreset.airGainDb, 0.75) : sidePreset.airGainDb, 2),
+      },
+    },
+    tiltCorrectionDb,
+    saturation: {
+      enabled: preset.saturation.enabled && !hotSource,
+      driveDb: preset.saturation.driveDb,
+      mix: preset.saturation.mix,
+    },
+    limiter: {
+      lookAheadMs: preset.limiter.lookAheadMs,
+      releaseMs: preset.limiter.releaseMs,
+    },
+    releaseNotes: [
+      `Genre-aware remaster (${preset.label}): M/S EQ, 3-band multiband dynamics, mono bass, look-ahead limiter, 24-bit TPDF dithered WAV.`,
+      `Target loudness: ${targetIntegratedLufs} LUFS (${preset.label} reference).`,
+      wav.bitDepth < 24 ? 'Source bit depth is below release target; export cannot recreate lost resolution.' : 'Source bit depth supports a high-resolution release render.',
+      clippingOrLimited ? 'Source appears clipped or already limited, so processing stays conservative.' : 'Source has enough peak headroom for a controlled release render.',
+      preset.saturation.enabled && !hotSource ? 'Harmonic saturation applied for genre-appropriate warmth.' : 'Saturation disabled for transparency.',
+    ],
+  };
+};
+
+// ─── Processing Pipeline ─────────────────────────────────────────────────────
+
+const processChannelWithMultiband = (
+  channel: Float32Array,
+  profile: ServerRemasterProfile,
+  sampleRate: number
+): Float32Array => {
+  // EQ stage (per-channel, pre-multiband)
+  const highPass = new Biquad('highpass', sampleRate, profile.eq.highPassHz, 0.7);
+  const lowShelf = new Biquad('lowshelf', sampleRate, 95, 0.7, profile.eq.lowShelfGainDb);
+  
+  // Dynamic EQ (Anti-mud 250Hz, Anti-harsh 4kHz)
+  const dynMud = new DynamicEQBand(sampleRate, 250, 1.0, -18, 2.5, 0.02, 0.15, -4);
+  const dynHarsh = new DynamicEQBand(sampleRate, 4000, 1.2, -22, 3.0, 0.005, 0.05, -6);
+  
+  const output = new Float32Array(channel.length);
+
+  for (let i = 0; i < channel.length; i++) {
+    output[i] = dynHarsh.process(dynMud.process(lowShelf.process(highPass.process(channel[i]))));
+  }
+
+  // Multiband compression
+  const mb = new MultibandCompressor(
+    sampleRate,
+    profile.multibandDynamics.lowCrossoverHz,
+    profile.multibandDynamics.highCrossoverHz,
+    profile.multibandDynamics
+  );
+
+  for (let i = 0; i < output.length; i++) {
+    output[i] = mb.process(output[i]);
+  }
+
+  // Harmonic saturation on the signal (applied full-band for simplicity; preset controls drive/mix)
+  if (profile.saturation.enabled) {
+    for (let i = 0; i < output.length; i++) {
+      output[i] = applySaturation(output[i], profile.saturation.driveDb, profile.saturation.mix);
+    }
   }
 
   return output;
 };
 
-const computeCompressorReductionDb = (levelDb: number, profile: ServerRemasterProfile) => {
-  const threshold = profile.dynamics.thresholdDb;
-  const ratio = Math.max(1, profile.dynamics.ratio);
-  const knee = Math.max(0.1, profile.dynamics.kneeDb);
-  const over = levelDb - threshold;
-  if (over <= -knee / 2) return 0;
-  if (over >= knee / 2) {
-    const compressedDb = threshold + over / ratio;
-    return compressedDb - levelDb;
+const processStereoPairMS = (
+  left: Float32Array,
+  right: Float32Array,
+  profile: ServerRemasterProfile,
+  sampleRate: number
+): { left: Float32Array; right: Float32Array } => {
+  const length = Math.min(left.length, right.length);
+  const mid = new Float32Array(length);
+  const side = new Float32Array(length);
+
+  // 1. M/S encode
+  for (let i = 0; i < length; i++) {
+    mid[i] = (left[i] + right[i]) * 0.5;
+    side[i] = (left[i] - right[i]) * 0.5;
   }
-  const kneePosition = over + knee / 2;
-  return (1 / ratio - 1) * kneePosition * kneePosition / (2 * knee);
+
+  // 2. Mid-channel EQ (genre-specific)
+  const midLowMid = new Biquad('peaking', sampleRate, profile.midSideEq.mid.presenceHz > 3500 ? 260 : 280, 0.9, profile.midSideEq.mid.lowMidGainDb);
+  const midPresence = new Biquad('peaking', sampleRate, profile.midSideEq.mid.presenceHz, 1.15, profile.midSideEq.mid.presenceGainDb);
+  const midAir = new Biquad('highshelf', sampleRate, 10400, 0.7, profile.midSideEq.mid.airGainDb);
+
+  for (let i = 0; i < length; i++) {
+    mid[i] = midAir.process(midPresence.process(midLowMid.process(mid[i])));
+  }
+
+  // 3. Side-channel EQ (genre-specific)
+  const sideLowMid = new Biquad('peaking', sampleRate, 260, 0.9, profile.midSideEq.side.lowMidGainDb);
+  const sidePresence = new Biquad('peaking', sampleRate, 3900, 1.15, profile.midSideEq.side.presenceGainDb);
+  const sideAir = new Biquad('highshelf', sampleRate, 10400, 0.7, profile.midSideEq.side.airGainDb);
+
+  for (let i = 0; i < length; i++) {
+    side[i] = sideAir.process(sidePresence.process(sideLowMid.process(side[i])));
+  }
+
+  // 4. Mono bass: HP the side channel at bassMonoHz
+  const bassMonoHP = new LinkwitzRileyFilter('highpass', sampleRate, profile.multibandDynamics.lowCrossoverHz);
+  for (let i = 0; i < length; i++) {
+    side[i] = bassMonoHP.process(side[i]);
+  }
+
+  // 5. Width scaling on side (use profile.stereo.widthScale)
+  const widthScale = profile.stereo.widthScale;
+  if (widthScale !== 1) {
+    for (let i = 0; i < length; i++) {
+      side[i] *= widthScale;
+    }
+  }
+
+  // 6. M/S decode back to L/R
+  const outLeft = new Float32Array(length);
+  const outRight = new Float32Array(length);
+  for (let i = 0; i < length; i++) {
+    outLeft[i] = mid[i] + side[i];
+    outRight[i] = mid[i] - side[i];
+  }
+
+  return { left: outLeft, right: outRight };
 };
+
+// ─── Loudness Measurement ────────────────────────────────────────────────────
 
 const createMix = (channels: Float32Array[]) => {
   const frameCount = Math.min(...channels.map(channel => channel.length));
@@ -420,35 +1145,6 @@ const percentile = (values: number[], p: number) => {
   if (lower === upper) return finite[lower];
   const weight = index - lower;
   return finite[lower] * (1 - weight) + finite[upper] * weight;
-};
-
-const cubicInterpolate = (p0: number, p1: number, p2: number, p3: number, t: number) => {
-  const t2 = t * t;
-  const t3 = t2 * t;
-  return 0.5 * (
-    (2 * p1)
-    + (-p0 + p2) * t
-    + (2 * p0 - 5 * p1 + 4 * p2 - p3) * t2
-    + (-p0 + 3 * p1 - 3 * p2 + p3) * t3
-  );
-};
-
-const estimatePeakLinear = (channels: Float32Array[], oversample = false) => {
-  let peak = 0;
-  for (const channel of channels) {
-    for (let i = 0; i < channel.length; i++) {
-      peak = Math.max(peak, Math.abs(channel[i]));
-      if (oversample && i >= 1 && i + 2 < channel.length) {
-        peak = Math.max(
-          peak,
-          Math.abs(cubicInterpolate(channel[i - 1], channel[i], channel[i + 1], channel[i + 2], 0.25)),
-          Math.abs(cubicInterpolate(channel[i - 1], channel[i], channel[i + 1], channel[i + 2], 0.5)),
-          Math.abs(cubicInterpolate(channel[i - 1], channel[i], channel[i + 1], channel[i + 2], 0.75))
-        );
-      }
-    }
-  }
-  return peak;
 };
 
 const estimateGatedIntegratedLufs = (mix: Float32Array, sampleRate: number) => {
@@ -523,6 +1219,8 @@ const estimateStereo = (channels: Float32Array[]) => {
   };
 };
 
+// ─── Quality Metrics ─────────────────────────────────────────────────────────
+
 const analyzeQualityMetrics = (channels: Float32Array[], sampleRate: number): RemasterQualityMetrics => {
   const mix = createMix(channels);
   let sumSquares = 0;
@@ -538,7 +1236,7 @@ const analyzeQualityMetrics = (channels: Float32Array[], sampleRate: number): Re
   const rmsDbfs = gainToDb(rms);
   const samplePeakDbfs = gainToDb(samplePeakLinear);
   const estimatedTruePeakDbfs = gainToDb(truePeakLinear);
-  const stereo = estimateStereo(channels);
+  const stereoResult = estimateStereo(channels);
 
   return {
     integratedLoudnessLufs: round(estimateGatedIntegratedLufs(mix, sampleRate), 2),
@@ -547,8 +1245,8 @@ const analyzeQualityMetrics = (channels: Float32Array[], sampleRate: number): Re
     samplePeakDbfs: round(samplePeakDbfs, 2),
     crestFactorDb: round(estimatedTruePeakDbfs - rmsDbfs, 2),
     dynamicRangeEstimateDb: round(estimateDynamicRangeDb(mix, sampleRate), 2),
-    stereoWidth: round(stereo.stereoWidth, 3),
-    phaseCorrelation: round(stereo.phaseCorrelation, 3),
+    stereoWidth: round(stereoResult.stereoWidth, 3),
+    phaseCorrelation: round(stereoResult.phaseCorrelation, 3),
     clippedSampleRatio: round(clipped / Math.max(1, mix.length), 6),
   };
 };
@@ -559,32 +1257,7 @@ const applyGain = (channels: Float32Array[], gain: number) => {
   }
 };
 
-const applySoftLimiter = (channels: Float32Array[], ceiling: number) => {
-  const kneeStart = ceiling * 0.72;
-  const kneeDepth = Math.max(0.0001, ceiling - kneeStart);
-  const shape = Math.tanh(1.8);
-  let maxReductionDb = 0;
-
-  for (const channel of channels) {
-    for (let i = 0; i < channel.length; i++) {
-      const sample = channel[i];
-      const abs = Math.abs(sample);
-      if (abs <= kneeStart) continue;
-
-      const normalized = (abs - kneeStart) / kneeDepth;
-      const limitedAbs = Math.min(
-        ceiling,
-        kneeStart + kneeDepth * (Math.tanh(normalized * 1.8) / shape)
-      );
-      if (limitedAbs > 0 && abs > limitedAbs) {
-        maxReductionDb = Math.max(maxReductionDb, gainToDb(abs / limitedAbs));
-      }
-      channel[i] = Math.sign(sample) * limitedAbs;
-    }
-  }
-
-  return maxReductionDb;
-};
+// ─── Finalize with Loudness Normalization Loop ──────────────────────────────
 
 const createQualityDelta = (
   input: RemasterQualityMetrics,
@@ -619,51 +1292,71 @@ const classifyMaterialChange = (delta: RemasterQualityReport['delta']): Remaster
 const finalizeChannels = (
   channels: Float32Array[],
   profile: ServerRemasterProfile,
-  inputMetrics: RemasterQualityMetrics
+  inputMetrics: RemasterQualityMetrics,
+  sampleRate: number
 ) => {
-  if (channels.length >= 2 && profile.stereo.widthScale !== 1) {
-    const left = channels[0];
-    const right = channels[1];
-    const length = Math.min(left.length, right.length);
-    for (let i = 0; i < length; i++) {
-      const mid = (left[i] + right[i]) * 0.5;
-      const side = (left[i] - right[i]) * 0.5 * profile.stereo.widthScale;
-      left[i] = mid + side;
-      right[i] = mid - side;
+  // Spectral tilt correction
+  for (let ch = 0; ch < channels.length; ch++) {
+    channels[ch] = applySpectralTilt(channels[ch], sampleRate, profile.tiltCorrectionDb);
+  }
+
+  // Loudness normalization loop (measure → gain → limit → re-check, up to 3 iterations)
+  const ceiling = dbToGain(profile.output.peakCeilingDbfs);
+  let totalLimiterReduction = 0;
+  let loudnessLiftDb = 0;
+
+  for (let iteration = 0; iteration < 3; iteration++) {
+    const mix = createMix(channels);
+    const currentLufs = estimateGatedIntegratedLufs(mix, sampleRate);
+    const neededGainDb = clamp(
+      profile.output.targetIntegratedLufs - currentLufs,
+      -6,
+      profile.output.maxPostGainDb
+    );
+
+    if (Math.abs(neededGainDb) < 0.3 && iteration > 0) break;
+    if (Math.abs(neededGainDb) >= 0.3) {
+      applyGain(channels, dbToGain(neededGainDb));
+      loudnessLiftDb += neededGainDb;
+    }
+
+    // Apply look-ahead limiter per channel
+    const limiters = channels.map(() =>
+      new LookAheadLimiter(sampleRate, profile.output.peakCeilingDbfs, profile.limiter.lookAheadMs, profile.limiter.releaseMs)
+    );
+
+    for (let ch = 0; ch < channels.length; ch++) {
+      const limiter = limiters[ch];
+      for (let i = 0; i < channels[ch].length; i++) {
+        channels[ch][i] = limiter.process(channels[ch][i]);
+      }
+      totalLimiterReduction = Math.max(totalLimiterReduction, limiter.getMaxReductionDb());
     }
   }
 
-  const beforeFinal = analyzeQualityMetrics(channels, profile.output.sampleRate);
-  const ceiling = dbToGain(profile.output.peakCeilingDbfs);
-  const loudnessLiftDb = clamp(
-    profile.output.targetIntegratedLufs - beforeFinal.integratedLoudnessLufs,
-    -3,
-    profile.output.maxPostGainDb
-  );
-  applyGain(channels, dbToGain(loudnessLiftDb));
-
-  const postGainTruePeak = estimatePeakLinear(channels, true);
-  const softLimiterReductionDb = postGainTruePeak > ceiling ? applySoftLimiter(channels, ceiling) : 0;
-  const postLimiterTruePeak = estimatePeakLinear(channels, true);
-  const safetyScale = postLimiterTruePeak > 0 ? Math.min(1, ceiling / postLimiterTruePeak) : 1;
-  const safetyReductionDb = safetyScale < 1 ? Math.abs(gainToDb(safetyScale)) : 0;
-  if (safetyScale < 1) {
+  // Safety scale: ensure no sample exceeds ceiling
+  const postPeak = estimatePeakLinear(channels, true);
+  if (postPeak > ceiling) {
+    const safetyScale = ceiling / postPeak;
     for (const channel of channels) {
       for (let i = 0; i < channel.length; i++) channel[i] *= safetyScale;
     }
+    totalLimiterReduction = Math.max(totalLimiterReduction, Math.abs(gainToDb(safetyScale)));
   }
+
+  // Hard clamp
   for (const channel of channels) {
     for (let i = 0; i < channel.length; i++) channel[i] = clamp(channel[i], -1, 1);
   }
-  const limiterGainReductionDb = Math.max(softLimiterReductionDb, safetyReductionDb);
 
-  const outputMetrics = analyzeQualityMetrics(channels, profile.output.sampleRate);
+  // Generate quality report
+  const outputMetrics = analyzeQualityMetrics(channels, sampleRate);
   const delta = createQualityDelta(inputMetrics, outputMetrics);
   const materialChange = classifyMaterialChange(delta);
   const warnings: string[] = [];
   if (inputMetrics.clippedSampleRatio > 0.001) warnings.push('Input has digital clipping; release should be reviewed by ear.');
   if (inputMetrics.phaseCorrelation < 0.15) warnings.push('Input stereo phase is risky; mono compatibility should be checked.');
-  if (limiterGainReductionDb > 3) warnings.push('Limiter reduction exceeded 3 dB; output may lose punch.');
+  if (totalLimiterReduction > 3) warnings.push('Limiter reduction exceeded 3 dB; output may lose punch.');
   if (outputMetrics.estimatedTruePeakDbfs > profile.output.peakCeilingDbfs + 0.1) warnings.push('Estimated true peak is above the requested ceiling.');
   if (outputMetrics.integratedLoudnessLufs > profile.output.targetIntegratedLufs + 1.5) warnings.push('Output is louder than the selected target and may normalize down on streaming platforms.');
   if (materialChange === 'none') warnings.push('Measured remaster delta is very small; source may already be mastered or processing may need a stronger profile.');
@@ -684,13 +1377,15 @@ const finalizeChannels = (
       targetIntegratedLufs: profile.output.targetIntegratedLufs,
       peakCeilingDbfs: profile.output.peakCeilingDbfs,
       loudnessLiftDb: round(loudnessLiftDb, 2),
-      limiterGainReductionDb: round(limiterGainReductionDb, 2),
+      limiterGainReductionDb: round(totalLimiterReduction, 2),
       materialChange,
       releaseReadiness,
       warnings,
     },
   };
 };
+
+// ─── WAV Encoding with TPDF Dither ──────────────────────────────────────────
 
 const encode24BitWav = (channels: Float32Array[], sampleRate: number) => {
   const channelCount = channels.length;
@@ -715,10 +1410,14 @@ const encode24BitWav = (channels: Float32Array[], sampleRate: number) => {
   writeAscii(view, 36, 'data');
   view.setUint32(40, dataSize, true);
 
+  // Reset dither PRNG for reproducibility within a render
+  ditherState = 1;
+
   let offset = 44;
   for (let frame = 0; frame < frameCount; frame++) {
     for (let channel = 0; channel < channelCount; channel++) {
-      const sample = clamp(channels[channel][frame], -1, 1);
+      // TPDF dithering before quantization
+      const sample = clamp(channels[channel][frame] + tpdfDither(24), -1, 1);
       let int = sample < 0 ? Math.round(sample * 8388608) : Math.round(sample * 8388607);
       int = clamp(int, -8388608, 8388607);
       if (int < 0) int += 0x1000000;
@@ -732,6 +1431,8 @@ const encode24BitWav = (channels: Float32Array[], sampleRate: number) => {
   return buffer;
 };
 
+// ─── Main Render Function ────────────────────────────────────────────────────
+
 export const nameRemasteredWav = (fileName: string) => {
   const baseName = fileName
     .replace(/\.[^/.]+$/, '')
@@ -743,15 +1444,38 @@ export const nameRemasteredWav = (fileName: string) => {
 export const renderHighEndWavOnServer = async ({
   audioFile,
   analysis,
+  options,
 }: RenderHighEndWavInput): Promise<RenderHighEndWavResult> => {
   const wav = parsePcmWav(await audioFile.arrayBuffer());
-  const profile = createServerRemasterProfile(analysis, wav);
+  const profile = createServerRemasterProfile(analysis, wav, options);
   const inputMetrics = analyzeQualityMetrics(wav.samples, wav.sampleRate);
-  const finalized = finalizeChannels(
-    wav.samples.map(channel => processChannel(channel, profile)),
-    profile,
-    inputMetrics
-  );
+
+  let processedChannels: Float32Array[];
+
+  if (wav.channels >= 2) {
+    // Stereo path: M/S processing → per-channel multiband compression
+    const msResult = processStereoPairMS(
+      wav.samples[0],
+      wav.samples[1],
+      profile,
+      wav.sampleRate
+    );
+
+    const leftProcessed = processChannelWithMultiband(msResult.left, profile, wav.sampleRate);
+    const rightProcessed = processChannelWithMultiband(msResult.right, profile, wav.sampleRate);
+
+    processedChannels = [leftProcessed, rightProcessed];
+
+    // Process remaining channels (3+) if multichannel
+    for (let ch = 2; ch < wav.channels; ch++) {
+      processedChannels.push(processChannelWithMultiband(wav.samples[ch], profile, wav.sampleRate));
+    }
+  } else {
+    // Mono path: direct multiband processing
+    processedChannels = [processChannelWithMultiband(wav.samples[0], profile, wav.sampleRate)];
+  }
+
+  const finalized = finalizeChannels(processedChannels, profile, inputMetrics, wav.sampleRate);
 
   return {
     wavBuffer: encode24BitWav(finalized.channels, profile.output.sampleRate),
