@@ -254,12 +254,12 @@ export default function App() {
     }, [settings.playlist, attachLrcToTrack, loadLrcFile, showNotification]);
 
     const handleRenameTrack = useCallback((index: number, newName: string) => {
-        updateSetting('playlist', (prev: Track[]) => {
-            const newPlaylist = [...prev];
+        const newPlaylist = [...settings.playlist];
+        if (newPlaylist[index]) {
             newPlaylist[index] = { ...newPlaylist[index], name: newName };
-            return newPlaylist;
-        });
-    }, [updateSetting]);
+            updateSetting('playlist', newPlaylist);
+        }
+    }, [settings.playlist, updateSetting]);
 
     const handleActivateRemaster = useCallback((index: number) => {
         const track = settings.playlist[index];
