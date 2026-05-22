@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   RemasterAudioUnsupportedError,
+  createServerRemasterProfile,
   renderHighEndWavOnServer,
 } from '../functions/_shared/remasterAudioEngine';
 import type { TrackAnalysisResult } from '../lib/services/trackAnalysis';
@@ -222,5 +223,118 @@ describe('renderHighEndWavOnServer', () => {
       code: 'PCM_WAV_REQUIRED',
       status: 415,
     } satisfies Partial<RemasterAudioUnsupportedError>);
+  });
+});
+
+describe('createServerRemasterProfile algorithm selection', () => {
+  const wav = {
+    sampleRate: 48000,
+    channels: 2,
+    bitDepth: 24,
+    audioFormat: 1,
+    samples: [new Float32Array(128), new Float32Array(128)],
+  };
+
+  it('selects a club-density algorithm chain for clean bass-forward dance material', () => {
+    const profile = createServerRemasterProfile({
+      ...analysis,
+      measured: {
+        ...analysis.measured,
+        loudness: {
+          integratedLoudnessLufs: { value: -16 },
+          truePeakDbfs: { value: -4 },
+        },
+        spectral: {
+          bassIntensity: { value: 0.78 },
+          lowMidMuddiness: { value: 0.5 },
+          brightness: { value: 0.46 },
+          harshnessRisk: { value: 0.24 },
+        },
+        stereo: {
+          stereoWidth: { value: 0.48 },
+          phaseCorrelation: { value: 0.7 },
+        },
+      },
+      classification: {
+        primaryGenreCandidates: [
+          { label: 'electronic / dance', confidence: 0.71, explanation: 'test' },
+        ],
+        energyScore: { value: 8.2 },
+      },
+    } as unknown as TrackAnalysisResult, wav);
+
+    expect(profile.algorithmSelection.engineName).toBe('AI Mastering Architect v2');
+    expect(Number.isFinite(profile.algorithmSelection.confidence)).toBe(true);
+    expect(profile.algorithmSelection.intent).toBe('club_density');
+    expect(profile.algorithmSelection.modules.dynamics).toBe('parallel-multiband-punch');
+    expect(profile.multibandDynamics.lowCrossoverHz).toBeGreaterThan(120);
+    expect(profile.dynamicEq.mud.maxCutDb).toBeLessThanOrEqual(-3);
+    expect(profile.limiter.releaseMs).toBeLessThanOrEqual(55);
+  });
+
+  it('selects a restoration-safe chain for hot clipped sources even when the genre is energetic', () => {
+    const profile = createServerRemasterProfile({
+      ...analysis,
+      measured: {
+        ...analysis.measured,
+        loudness: {
+          integratedLoudnessLufs: { value: -8.2 },
+          truePeakDbfs: { value: -0.1 },
+        },
+        spectral: {
+          bassIntensity: { value: 0.64 },
+          lowMidMuddiness: { value: 0.82 },
+          brightness: { value: 0.74 },
+          harshnessRisk: { value: 0.88 },
+        },
+        risks: {
+          clippingOrOverLimitingRisk: { label: 'high' },
+          phaseRisk: { label: 'medium' },
+          noiseRisk: { label: 'medium' },
+        },
+      },
+      classification: {
+        primaryGenreCandidates: [
+          { label: 'metal / hard-rock', confidence: 0.69, explanation: 'test' },
+        ],
+        energyScore: { value: 9 },
+      },
+    } as unknown as TrackAnalysisResult, wav);
+
+    expect(profile.algorithmSelection.intent).toBe('restoration_safe');
+    expect(profile.algorithmSelection.modules.limiter).toBe('conservative-true-peak');
+    expect(profile.saturation.enabled).toBe(false);
+    expect(profile.dynamicEq.harsh.maxCutDb).toBeLessThanOrEqual(-7);
+    expect(profile.stereo.widthScale).toBeLessThanOrEqual(0.98);
+    expect(profile.releaseNotes.some(note => note.includes('AI Mastering Architect v2'))).toBe(true);
+  });
+
+  it('does not let a low-confidence genre override the fallback mastering preset', () => {
+    const profile = createServerRemasterProfile({
+      ...analysis,
+      measured: {
+        ...analysis.measured,
+        loudness: {
+          integratedLoudnessLufs: { value: -16 },
+          truePeakDbfs: { value: -4 },
+        },
+        spectral: {
+          bassIntensity: { value: 0.8 },
+          lowMidMuddiness: { value: 0.42 },
+          brightness: { value: 0.44 },
+          harshnessRisk: { value: 0.22 },
+        },
+      },
+      classification: {
+        primaryGenreCandidates: [
+          { label: 'electronic / dance', confidence: 0.29, explanation: 'below cutoff' },
+        ],
+        energyScore: { value: 8 },
+      },
+    } as unknown as TrackAnalysisResult, wav);
+
+    expect(profile.genrePreset).toBe('pop / vocal-led');
+    expect(profile.algorithmSelection.intent).not.toBe('club_density');
+    expect(profile.algorithmSelection.reasons[0]).toContain('pop / vocal-led');
   });
 });

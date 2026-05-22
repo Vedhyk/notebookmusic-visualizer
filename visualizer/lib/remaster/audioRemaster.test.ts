@@ -101,6 +101,143 @@ describe('createHighEndRemasterProfile', () => {
     expect(profile.dynamics.makeupGainDb).toBeGreaterThan(0);
     expect(profile.stereo.widthScale).toBeGreaterThan(1);
   });
+
+  it('chooses a best-quality algorithm chain from genre and source risk', () => {
+    const clubProfile = createHighEndRemasterProfile(makeAnalysis({
+      measured: {
+        technical: {
+          sampleRate: { value: 48000 },
+          bitDepth: { value: 24 },
+          channels: { value: 2 },
+        },
+        loudness: {
+          integratedLoudnessLufs: { value: -16 },
+          truePeakDbfs: { value: -4 },
+        },
+        spectral: {
+          bassIntensity: { value: 0.78 },
+          lowMidMuddiness: { value: 0.5 },
+          brightness: { value: 0.46 },
+          harshnessRisk: { value: 0.24 },
+        },
+        stereo: {
+          stereoWidth: { value: 0.48 },
+          phaseCorrelation: { value: 0.7 },
+        },
+        risks: {
+          clippingOrOverLimitingRisk: { label: 'low' },
+          phaseRisk: { label: 'low' },
+          noiseRisk: { label: 'low' },
+        },
+      } as any,
+      classification: {
+        primaryGenreCandidates: [
+          { label: 'electronic / dance', confidence: 0.71, explanation: 'test' },
+        ],
+        energyScore: { value: 8.2 },
+      } as any,
+    }));
+    const repairProfile = createHighEndRemasterProfile(makeAnalysis({
+      classification: {
+        primaryGenreCandidates: [
+          { label: 'metal / hard-rock', confidence: 0.69, explanation: 'test' },
+        ],
+        energyScore: { value: 9 },
+      } as any,
+    }));
+
+    expect(clubProfile.algorithmSelection.engineName).toBe('AI Mastering Architect v2');
+    expect(Number.isFinite(clubProfile.algorithmSelection.confidence)).toBe(true);
+    expect(clubProfile.algorithmSelection.intent).toBe('club_density');
+    expect(clubProfile.algorithmSelection.modules.dynamics).toBe('parallel-multiband-punch');
+    expect(clubProfile.multibandDynamics.lowCrossoverHz).toBeGreaterThan(120);
+    expect(repairProfile.algorithmSelection.intent).toBe('restoration_safe');
+    expect(repairProfile.algorithmSelection.modules.limiter).toBe('conservative-true-peak');
+    expect(repairProfile.dynamicEq.harsh.maxCutDb).toBeLessThanOrEqual(-7);
+    expect(repairProfile.stereo.widthScale).toBeLessThanOrEqual(0.98);
+  });
+
+  it('keeps low-confidence genres from selecting a conflicting AI chain', () => {
+    const profile = createHighEndRemasterProfile(makeAnalysis({
+      measured: {
+        technical: {
+          sampleRate: { value: 48000 },
+          bitDepth: { value: 24 },
+          channels: { value: 2 },
+        },
+        loudness: {
+          integratedLoudnessLufs: { value: -16 },
+          truePeakDbfs: { value: -4 },
+        },
+        spectral: {
+          bassIntensity: { value: 0.8 },
+          lowMidMuddiness: { value: 0.42 },
+          brightness: { value: 0.44 },
+          harshnessRisk: { value: 0.22 },
+        },
+        stereo: {
+          stereoWidth: { value: 0.48 },
+          phaseCorrelation: { value: 0.7 },
+        },
+        risks: {
+          clippingOrOverLimitingRisk: { label: 'low' },
+          phaseRisk: { label: 'low' },
+          noiseRisk: { label: 'low' },
+        },
+      } as any,
+      classification: {
+        primaryGenreCandidates: [
+          { label: 'electronic / dance', confidence: 0.29, explanation: 'below cutoff' },
+        ],
+        energyScore: { value: 8 },
+      } as any,
+    }));
+
+    expect(profile.genrePreset).toBe('pop / vocal-led');
+    expect(profile.algorithmSelection.intent).not.toBe('club_density');
+    expect(profile.algorithmSelection.reasons[0]).toContain('pop / vocal-led');
+  });
+
+  it('uses metal-specific multiband settings in the browser fallback', () => {
+    const profile = createHighEndRemasterProfile(makeAnalysis({
+      measured: {
+        technical: {
+          sampleRate: { value: 48000 },
+          bitDepth: { value: 24 },
+          channels: { value: 2 },
+        },
+        loudness: {
+          integratedLoudnessLufs: { value: -14 },
+          truePeakDbfs: { value: -4 },
+        },
+        spectral: {
+          bassIntensity: { value: 0.48 },
+          lowMidMuddiness: { value: 0.48 },
+          brightness: { value: 0.72 },
+          harshnessRisk: { value: 0.4 },
+        },
+        stereo: {
+          stereoWidth: { value: 0.48 },
+          phaseCorrelation: { value: 0.7 },
+        },
+        risks: {
+          clippingOrOverLimitingRisk: { label: 'low' },
+          phaseRisk: { label: 'low' },
+          noiseRisk: { label: 'low' },
+        },
+      } as any,
+      classification: {
+        primaryGenreCandidates: [
+          { label: 'metal / hard-rock', confidence: 0.72, explanation: 'test' },
+        ],
+        energyScore: { value: 8.6 },
+      } as any,
+    }));
+
+    expect(profile.genrePreset).toBe('metal / hard-rock');
+    expect(profile.multibandDynamics.mid.ratio).toBe(3.5);
+    expect(profile.multibandDynamics.high.attackSeconds).toBe(0.003);
+  });
 });
 
 describe('encodeWavFromChannels', () => {

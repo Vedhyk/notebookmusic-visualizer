@@ -216,7 +216,7 @@ export default function App() {
         } finally {
             setAbTestGenerating(false);
         }
-    }, [abTestActive, settings.playlist, settings.currentTrackIndex, audioCtx, setOverrideBuffer, showNotification]);
+    }, [abTestActive, settings.playlist, settings.currentTrackIndex, settings.referenceTrackAnalysis, audioCtx, setOverrideBuffer, showNotification]);
 
     const handleGenerateLyrics = useCallback(async (index: number, syncMode: 'auto' | 'karaoke' | 1 | 2 | 3 = 'auto') => {
         const track = settings.playlist[index];
@@ -299,7 +299,9 @@ export default function App() {
             showNotification(`Rendering high-end remaster for ${track.name}...`, 'info');
             let result: Awaited<ReturnType<typeof remasterTrackOnServer>> | Awaited<ReturnType<typeof renderHighEndRemaster>>;
             try {
-                result = await remasterTrackOnServer(track.file, track.analysis);
+                result = await remasterTrackOnServer(track.file, track.analysis, {
+                    referenceAnalysis: settings.referenceTrackAnalysis
+                });
             } catch (serverError: any) {
                 if (!(serverError instanceof ServerRemasterError) || serverError.status !== 415) {
                     throw serverError;
@@ -332,14 +334,20 @@ export default function App() {
             const reviewLabel = 'releaseReadiness' in result && result.releaseReadiness === 'review'
                 ? ' Review recommended.'
                 : '';
-            showNotification(`Remaster ready: ${sampleRateLabel} / ${result.bitDepth || 24}-bit WAV${loudnessLabel}${peakLabel}${deltaLabel}.${changeLabel}${reviewLabel}`, 'success');
+            const algorithmIntent = 'algorithmIntent' in result
+                ? result.algorithmIntent
+                : 'profile' in result
+                    ? result.profile.algorithmSelection?.intent
+                    : null;
+            const algorithmLabel = algorithmIntent ? ` AI chain: ${algorithmIntent.replace(/_/g, ' ')}.` : '';
+            showNotification(`Remaster ready: ${sampleRateLabel} / ${result.bitDepth || 24}-bit WAV${loudnessLabel}${peakLabel}${deltaLabel}.${algorithmLabel}${changeLabel}${reviewLabel}`, 'success');
         } catch (error: any) {
             console.error("Remaster render failed:", error);
             showNotification(`Remaster render failed: ${error?.message || 'Could not render this track.'}`, 'error');
         } finally {
             setProcessingRemasterTrackId(null);
         }
-    }, [processingRemasterTrackId, settings.playlist, showNotification]);
+    }, [processingRemasterTrackId, settings.playlist, settings.referenceTrackAnalysis, showNotification]);
 
     // Auto Advance logic — guarded against double-fire
     React.useEffect(() => {

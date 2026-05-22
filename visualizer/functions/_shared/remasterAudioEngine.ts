@@ -43,6 +43,8 @@ export interface ServerRemasterProfile {
   tiltCorrectionDb: number;
   saturation: { enabled: boolean; driveDb: number; mix: number };
   limiter: { lookAheadMs: number; releaseMs: number };
+  dynamicEq: DynamicEqProfile;
+  algorithmSelection: MasteringAlgorithmSelection;
   releaseNotes: string[];
 }
 
@@ -52,6 +54,43 @@ interface BandDynamicsSettings {
   attackSeconds: number;
   releaseSeconds: number;
   makeupGainDb: number;
+}
+
+export type MasteringIntent = 'club_density' | 'vocal_polish' | 'natural_translation' | 'restoration_safe' | 'balanced_release';
+
+export interface MasteringAlgorithmSelection {
+  engineName: 'AI Mastering Architect v2';
+  intent: MasteringIntent;
+  confidence: number;
+  modules: {
+    eq: 'club-contour-ms-eq' | 'vocal-forward-ms-eq' | 'natural-broadband-ms-eq' | 'surgical-repair-ms-eq' | 'balanced-translation-ms-eq';
+    dynamics: 'parallel-multiband-punch' | 'vocal-glue-multiband' | 'transparent-transient-preserve' | 'low-ratio-repair-control' | 'balanced-multiband-glue';
+    stereo: 'mono-bass-wide-air' | 'mono-bass-vocal-focus' | 'natural-image-preserve' | 'phase-safe-narrow' | 'translation-safe-width';
+    limiter: 'fast-punch-lookahead' | 'medium-vocal-lookahead' | 'slow-transparent-lookahead' | 'conservative-true-peak' | 'balanced-lookahead';
+    restoration: 'clean-source' | 'noise-aware' | 'clip-safe';
+  };
+  scoring: {
+    genreConfidence: number;
+    sourceRisk: number;
+    tonalRepairNeed: number;
+    dynamicsOpportunity: number;
+  };
+  reasons: string[];
+}
+
+export interface DynamicEqBandProfile {
+  frequencyHz: number;
+  q: number;
+  thresholdDb: number;
+  ratio: number;
+  attackSeconds: number;
+  releaseSeconds: number;
+  maxCutDb: number;
+}
+
+export interface DynamicEqProfile {
+  mud: DynamicEqBandProfile;
+  harsh: DynamicEqBandProfile;
 }
 
 export interface GenreMasteringPreset {
@@ -378,17 +417,214 @@ const GENRE_MASTERING_PRESETS: Record<string, GenreMasteringPreset> = {
 
 const DEFAULT_PRESET = GENRE_MASTERING_PRESETS['pop / vocal-led'];
 
+const splitGenreLabel = (label: string) => label.toLowerCase().split(' / ').map(part => part.trim()).filter(Boolean);
+const genrePartMatches = (keyPart: string, labelPart: string) => (
+  keyPart === labelPart ||
+  (keyPart.length >= 5 && labelPart.includes(keyPart)) ||
+  (labelPart.length >= 5 && keyPart.includes(labelPart))
+);
+const genreKeyMatchesLabel = (key: string, label: string) => {
+  const keyParts = splitGenreLabel(key);
+  const labelParts = splitGenreLabel(label);
+  return keyParts.some(keyPart => labelParts.some(labelPart => genrePartMatches(keyPart, labelPart)));
+};
+
 export const resolveGenrePreset = (analysis: TrackAnalysisResult): GenreMasteringPreset => {
   const candidates = analysis.classification?.primaryGenreCandidates || [];
   const topGenre = candidates[0];
   if (!topGenre || topGenre.confidence < 0.30) return DEFAULT_PRESET;
   const label = topGenre.label.toLowerCase();
   for (const [key, preset] of Object.entries(GENRE_MASTERING_PRESETS)) {
-    const keyParts = key.split(' / ');
-    const labelParts = label.split(' / ');
-    if (keyParts.some(k => labelParts.some(l => l.includes(k) || k.includes(l)))) return preset;
+    if (genreKeyMatchesLabel(key, label)) return preset;
   }
   return DEFAULT_PRESET;
+};
+
+const isGenre = (label: string, fragments: string[]) => (
+  fragments.some(fragment => label.includes(fragment))
+);
+
+const selectMasteringAlgorithms = (
+  analysis: TrackAnalysisResult,
+  preset: GenreMasteringPreset,
+  metrics: {
+    bass: number;
+    muddiness: number;
+    brightness: number;
+    harshness: number;
+    integratedLufs: number;
+    truePeakDbfs: number;
+    dynamicRangeDb: number;
+    stereoWidth: number;
+    phaseCorrelation: number;
+    clippingOrLimited: boolean;
+    phaseRisk: boolean;
+    noisy: boolean;
+    hotSource: boolean;
+    quietSource: boolean;
+  }
+): MasteringAlgorithmSelection => {
+  const topGenre = analysis.classification?.primaryGenreCandidates?.[0];
+  const confidentGenre = topGenre && topGenre.confidence >= 0.30 ? topGenre : null;
+  const label = String(confidentGenre?.label || preset.label).toLowerCase();
+  const genreConfidence = clamp(confidentGenre?.confidence ?? 0.30, 0, 1);
+  const energy = clamp(readMetric(analysis.classification?.energyScore?.value, 5) / 10, 0, 1);
+  const sourceRisk = clamp(
+    (metrics.hotSource ? 0.36 : 0) +
+    (metrics.clippingOrLimited ? 0.28 : 0) +
+    (metrics.truePeakDbfs > -0.7 ? 0.14 : 0) +
+    (metrics.phaseRisk ? 0.12 : 0) +
+    (metrics.noisy ? 0.10 : 0),
+    0,
+    1
+  );
+  const tonalRepairNeed = clamp(
+    metrics.muddiness * 0.34 +
+    metrics.harshness * 0.34 +
+    Math.max(0, 0.32 - metrics.brightness) * 0.8 +
+    (metrics.noisy ? 0.1 : 0),
+    0,
+    1
+  );
+  const dynamicsOpportunity = clamp(
+    (metrics.quietSource ? 0.22 : 0) +
+    Math.max(0, 0.62 - sourceRisk) * 0.32 +
+    clamp(metrics.dynamicRangeDb / 18, 0, 1) * 0.26 +
+    energy * 0.2,
+    0,
+    1
+  );
+  const clubGenre = isGenre(label, ['electronic', 'dance', 'hip-hop', 'bass-forward', 'metal', 'hard-rock']);
+  const vocalGenre = isGenre(label, ['pop', 'vocal', 'r&b', 'soul', 'country', 'singer-songwriter']);
+  const naturalGenre = isGenre(label, ['classical', 'orchestral', 'jazz', 'acoustic', 'ambient', 'downtempo']);
+
+  let intent: MasteringIntent = 'balanced_release';
+  if (sourceRisk >= 0.56) intent = 'restoration_safe';
+  else if (clubGenre && metrics.bass > 0.45 && energy > 0.52) intent = 'club_density';
+  else if (naturalGenre && metrics.dynamicRangeDb > 8) intent = 'natural_translation';
+  else if (vocalGenre) intent = 'vocal_polish';
+
+  const modules: MasteringAlgorithmSelection['modules'] = intent === 'restoration_safe'
+    ? {
+      eq: 'surgical-repair-ms-eq',
+      dynamics: 'low-ratio-repair-control',
+      stereo: 'phase-safe-narrow',
+      limiter: 'conservative-true-peak',
+      restoration: metrics.clippingOrLimited ? 'clip-safe' : metrics.noisy ? 'noise-aware' : 'clean-source',
+    }
+    : intent === 'club_density'
+      ? {
+        eq: 'club-contour-ms-eq',
+        dynamics: 'parallel-multiband-punch',
+        stereo: 'mono-bass-wide-air',
+        limiter: 'fast-punch-lookahead',
+        restoration: metrics.noisy ? 'noise-aware' : 'clean-source',
+      }
+      : intent === 'vocal_polish'
+        ? {
+          eq: 'vocal-forward-ms-eq',
+          dynamics: 'vocal-glue-multiband',
+          stereo: 'mono-bass-vocal-focus',
+          limiter: 'medium-vocal-lookahead',
+          restoration: metrics.noisy ? 'noise-aware' : 'clean-source',
+        }
+        : intent === 'natural_translation'
+          ? {
+            eq: 'natural-broadband-ms-eq',
+            dynamics: 'transparent-transient-preserve',
+            stereo: 'natural-image-preserve',
+            limiter: 'slow-transparent-lookahead',
+            restoration: metrics.noisy ? 'noise-aware' : 'clean-source',
+          }
+          : {
+            eq: 'balanced-translation-ms-eq',
+            dynamics: 'balanced-multiband-glue',
+            stereo: 'translation-safe-width',
+            limiter: 'balanced-lookahead',
+            restoration: metrics.noisy ? 'noise-aware' : 'clean-source',
+          };
+
+  const confidence = round(clamp(
+    0.38 +
+    genreConfidence * 0.26 +
+    Math.max(sourceRisk, tonalRepairNeed, dynamicsOpportunity) * 0.18 +
+    (confidentGenre ? 0.08 : 0) +
+    (metrics.phaseCorrelation > 0.2 ? 0.05 : 0),
+    0,
+    1
+  ), 3);
+
+  const reasons = [
+    `genre=${label} (${round(genreConfidence, 2)} confidence)`,
+    `sourceRisk=${round(sourceRisk, 2)}`,
+    `tonalRepair=${round(tonalRepairNeed, 2)}`,
+    `dynamicsOpportunity=${round(dynamicsOpportunity, 2)}`,
+  ];
+
+  if (intent === 'restoration_safe') reasons.push('hot, clipped, noisy, or phase-risk material forces conservative repair-first processing');
+  if (intent === 'club_density') reasons.push('bass-forward energetic material gets punch-focused multiband control and a faster limiter');
+  if (intent === 'natural_translation') reasons.push('dynamic acoustic-style material keeps slower, transparent dynamics and wider transient preservation');
+  if (intent === 'vocal_polish') reasons.push('vocal-led material gets presence-focused M/S EQ and medium-release glue');
+
+  return {
+    engineName: 'AI Mastering Architect v2',
+    intent,
+    confidence,
+    modules,
+    scoring: {
+      genreConfidence: round(genreConfidence, 3),
+      sourceRisk: round(sourceRisk, 3),
+      tonalRepairNeed: round(tonalRepairNeed, 3),
+      dynamicsOpportunity: round(dynamicsOpportunity, 3),
+    },
+    reasons,
+  };
+};
+
+const createDynamicEqProfile = (
+  selection: MasteringAlgorithmSelection,
+  muddiness: number,
+  harshness: number,
+  noisy: boolean
+): DynamicEqProfile => {
+  const repair = selection.intent === 'restoration_safe';
+  const club = selection.intent === 'club_density';
+  const natural = selection.intent === 'natural_translation';
+  const mudCut = repair
+    ? -6.5
+    : club
+      ? -4.5
+      : natural
+        ? -2.6
+        : -3.2 - muddiness * 1.8;
+  const harshCut = repair
+    ? -8
+    : noisy
+      ? -6.5
+      : natural
+        ? -3.2
+        : -4.2 - harshness * 2.6;
+
+  return {
+    mud: {
+      frequencyHz: club ? 280 : 250,
+      q: repair ? 1.18 : 1.0,
+      thresholdDb: round(-20 - muddiness * 5 - (repair ? 2 : 0), 1),
+      ratio: round(repair ? 3.4 : club ? 2.8 : 2.2 + muddiness * 0.9, 2),
+      attackSeconds: repair ? 0.012 : 0.02,
+      releaseSeconds: repair ? 0.22 : 0.15,
+      maxCutDb: round(clamp(mudCut, -8, -1.8), 2),
+    },
+    harsh: {
+      frequencyHz: repair ? 3800 : 4000,
+      q: repair ? 1.35 : 1.2,
+      thresholdDb: round(-23 - harshness * 5 - (repair ? 2 : 0), 1),
+      ratio: round(repair ? 3.8 : 2.5 + harshness, 2),
+      attackSeconds: 0.005,
+      releaseSeconds: repair ? 0.08 : 0.06,
+      maxCutDb: round(clamp(harshCut, -9, -2), 2),
+    },
+  };
 };
 
 // ─── WAV Parsing ─────────────────────────────────────────────────────────────
@@ -877,6 +1113,7 @@ export const createServerRemasterProfile = (
   const preset = resolveGenrePreset(analysis);
   const spectral = analysis.measured?.spectral;
   const loudness = analysis.measured?.loudness;
+  const dynamics = analysis.measured?.dynamics;
   const stereo = analysis.measured?.stereo;
   const risks = analysis.measured?.risks;
   const bass = readScore(spectral?.bassIntensity, 0.45);
@@ -885,6 +1122,7 @@ export const createServerRemasterProfile = (
   const harshness = readScore(spectral?.harshnessRisk, 0.3);
   const integratedLufs = readMetric(loudness?.integratedLoudnessLufs, -16);
   const truePeakDbfs = readMetric(loudness?.truePeakDbfs, -3);
+  const dynamicRangeDb = readMetric(dynamics?.dynamicRangeEstimateDb, 8);
   const stereoWidth = readMetric(stereo?.stereoWidth, 0.5);
   const phaseCorrelation = readMetric(stereo?.phaseCorrelation, 0.55);
   const clippingOrLimited = readsAsRisk(risks?.clippingOrOverLimitingRisk) || truePeakDbfs > -0.5;
@@ -892,6 +1130,23 @@ export const createServerRemasterProfile = (
   const noisy = readsAsRisk(risks?.noiseRisk);
   const quietSource = integratedLufs < -18;
   const hotSource = integratedLufs > -11 || clippingOrLimited;
+  const algorithmSelection = selectMasteringAlgorithms(analysis, preset, {
+    bass,
+    muddiness,
+    brightness,
+    harshness,
+    integratedLufs,
+    truePeakDbfs,
+    dynamicRangeDb,
+    stereoWidth,
+    phaseCorrelation,
+    clippingOrLimited,
+    phaseRisk,
+    noisy,
+    hotSource,
+    quietSource,
+  });
+  const dynamicEq = createDynamicEqProfile(algorithmSelection, muddiness, harshness, noisy);
   const ceiling = analysis.remasterStrategy?.loudnessTargetGuidance?.truePeakCeilingDbtp;
   const peakCeilingDbfs = typeof ceiling === 'number' && Number.isFinite(ceiling)
     ? clamp(ceiling, -2, -0.8)
@@ -906,6 +1161,8 @@ export const createServerRemasterProfile = (
   // Genre-aware (or reference) loudness target with hot/quiet source override
   const targetIntegratedLufs = hotSource && !options?.referenceAnalysis
     ? Math.min(-15, baseTargetLufs)
+    : algorithmSelection.intent === 'natural_translation' && !options?.referenceAnalysis
+      ? Math.min(-16, baseTargetLufs)
     : baseTargetLufs;
 
   const maxPostGainDb = hotSource ? 0.75 : quietSource ? 8 : 4;
@@ -922,9 +1179,16 @@ export const createServerRemasterProfile = (
   // Stereo: phase-safe, frequency-dependent width from preset
   const midWidth = phaseRisk ? 0.96 : preset.stereo.midWidth;
   const highWidth = phaseRisk ? 0.94 : preset.stereo.highWidth;
-  const widthScale = phaseRisk ? 0.96
+  const algorithmWidthBias = algorithmSelection.intent === 'restoration_safe'
+    ? -0.04
+    : algorithmSelection.intent === 'club_density'
+      ? 0.03
+      : algorithmSelection.intent === 'natural_translation'
+        ? -0.02
+        : 0;
+  const widthScale = phaseRisk || algorithmSelection.intent === 'restoration_safe' ? 0.96
     : wav.channels < 2 ? 1
-    : round(clamp((midWidth + highWidth) / 2, 0.94, 1.18), 2);
+    : round(clamp((midWidth + highWidth) / 2 + algorithmWidthBias, 0.94, 1.18), 2);
 
   // Spectral tilt correction (target - estimated measured)
   const measuredTilt = readMetric((analysis.measured?.spectral as any)?.spectralTilt, -3.0);
@@ -933,7 +1197,41 @@ export const createServerRemasterProfile = (
   // Multiband dynamics from preset, adjusted for source condition
   const hotScale = hotSource ? 0.5 : 1;
   const quietScale = quietSource ? 1.3 : 1;
-  const dynamicsScale = hotSource ? hotScale : quietScale;
+  const intentScale = algorithmSelection.intent === 'club_density'
+    ? 1.12
+    : algorithmSelection.intent === 'natural_translation'
+      ? 0.72
+      : algorithmSelection.intent === 'restoration_safe'
+        ? 0.52
+        : algorithmSelection.intent === 'vocal_polish'
+          ? 0.92
+          : 1;
+  const dynamicsScale = (hotSource ? hotScale : quietScale) * intentScale;
+  const lowCrossoverHz = algorithmSelection.intent === 'club_density'
+    ? 135
+    : algorithmSelection.intent === 'natural_translation'
+      ? 90
+      : algorithmSelection.intent === 'restoration_safe'
+        ? 120
+        : 110;
+  const highCrossoverHz = algorithmSelection.intent === 'natural_translation'
+    ? 6400
+    : algorithmSelection.intent === 'restoration_safe'
+      ? 4500
+      : algorithmSelection.intent === 'club_density'
+        ? 5400
+        : 5000;
+  const limiterTiming = algorithmSelection.intent === 'restoration_safe'
+    ? { lookAheadMs: Math.max(8, preset.limiter.lookAheadMs), releaseMs: Math.max(120, preset.limiter.releaseMs) }
+    : algorithmSelection.intent === 'club_density'
+      ? { lookAheadMs: Math.min(5, preset.limiter.lookAheadMs), releaseMs: Math.min(55, preset.limiter.releaseMs) }
+      : algorithmSelection.intent === 'natural_translation'
+        ? { lookAheadMs: Math.max(8, preset.limiter.lookAheadMs), releaseMs: Math.max(140, preset.limiter.releaseMs) }
+        : preset.limiter;
+  const saturationEnabled = preset.saturation.enabled
+    && !hotSource
+    && algorithmSelection.intent !== 'restoration_safe'
+    && algorithmSelection.modules.restoration !== 'noise-aware';
 
   return {
     output: {
@@ -964,8 +1262,8 @@ export const createServerRemasterProfile = (
     stereo: { widthScale },
     genrePreset: preset.label,
     multibandDynamics: {
-      lowCrossoverHz: 120,
-      highCrossoverHz: 5000,
+      lowCrossoverHz,
+      highCrossoverHz,
       low: {
         thresholdDb: round(preset.dynamics.low.thresholdDb * dynamicsScale, 1),
         ratio: round(preset.dynamics.low.ratio * (hotSource ? 0.7 : 1), 2),
@@ -1003,20 +1301,23 @@ export const createServerRemasterProfile = (
     },
     tiltCorrectionDb,
     saturation: {
-      enabled: preset.saturation.enabled && !hotSource,
+      enabled: saturationEnabled,
       driveDb: preset.saturation.driveDb,
       mix: preset.saturation.mix,
     },
     limiter: {
-      lookAheadMs: preset.limiter.lookAheadMs,
-      releaseMs: preset.limiter.releaseMs,
+      lookAheadMs: limiterTiming.lookAheadMs,
+      releaseMs: limiterTiming.releaseMs,
     },
+    dynamicEq,
+    algorithmSelection,
     releaseNotes: [
+      `AI Mastering Architect v2 selected ${algorithmSelection.intent} (${algorithmSelection.confidence} confidence): ${algorithmSelection.modules.eq}, ${algorithmSelection.modules.dynamics}, ${algorithmSelection.modules.limiter}.`,
       `Genre-aware remaster (${preset.label}): M/S EQ, 3-band multiband dynamics, mono bass, look-ahead limiter, 24-bit TPDF dithered WAV.`,
       `Target loudness: ${targetIntegratedLufs} LUFS (${preset.label} reference).`,
       wav.bitDepth < 24 ? 'Source bit depth is below release target; export cannot recreate lost resolution.' : 'Source bit depth supports a high-resolution release render.',
       clippingOrLimited ? 'Source appears clipped or already limited, so processing stays conservative.' : 'Source has enough peak headroom for a controlled release render.',
-      preset.saturation.enabled && !hotSource ? 'Harmonic saturation applied for genre-appropriate warmth.' : 'Saturation disabled for transparency.',
+      saturationEnabled ? 'Harmonic saturation applied for genre-appropriate warmth.' : 'Saturation disabled for transparency.',
     ],
   };
 };
@@ -1032,9 +1333,26 @@ const processChannelWithMultiband = (
   const highPass = new Biquad('highpass', sampleRate, profile.eq.highPassHz, 0.7);
   const lowShelf = new Biquad('lowshelf', sampleRate, 95, 0.7, profile.eq.lowShelfGainDb);
   
-  // Dynamic EQ (Anti-mud 250Hz, Anti-harsh 4kHz)
-  const dynMud = new DynamicEQBand(sampleRate, 250, 1.0, -18, 2.5, 0.02, 0.15, -4);
-  const dynHarsh = new DynamicEQBand(sampleRate, 4000, 1.2, -22, 3.0, 0.005, 0.05, -6);
+  const dynMud = new DynamicEQBand(
+    sampleRate,
+    profile.dynamicEq.mud.frequencyHz,
+    profile.dynamicEq.mud.q,
+    profile.dynamicEq.mud.thresholdDb,
+    profile.dynamicEq.mud.ratio,
+    profile.dynamicEq.mud.attackSeconds,
+    profile.dynamicEq.mud.releaseSeconds,
+    profile.dynamicEq.mud.maxCutDb
+  );
+  const dynHarsh = new DynamicEQBand(
+    sampleRate,
+    profile.dynamicEq.harsh.frequencyHz,
+    profile.dynamicEq.harsh.q,
+    profile.dynamicEq.harsh.thresholdDb,
+    profile.dynamicEq.harsh.ratio,
+    profile.dynamicEq.harsh.attackSeconds,
+    profile.dynamicEq.harsh.releaseSeconds,
+    profile.dynamicEq.harsh.maxCutDb
+  );
   
   const output = new Float32Array(channel.length);
 

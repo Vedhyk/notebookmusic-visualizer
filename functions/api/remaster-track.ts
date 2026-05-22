@@ -67,6 +67,9 @@ export const onRequestPost: PagesFunction<RemasterTrackEnv> = async ({ request }
         'X-Remaster-Limiter-Reduction-Db': String(result.qualityReport.limiterGainReductionDb),
         'X-Remaster-Material-Change': result.qualityReport.materialChange,
         'X-Remaster-Release-Readiness': result.qualityReport.releaseReadiness,
+        'X-Remaster-Algorithm-Engine': result.profile.algorithmSelection.engineName,
+        'X-Remaster-Algorithm-Intent': result.profile.algorithmSelection.intent,
+        'X-Remaster-Algorithm-Confidence': String(result.profile.algorithmSelection.confidence),
       },
     });
   } catch (error: any) {

@@ -16,6 +16,9 @@ export interface ServerRemasterResult {
   limiterGainReductionDb: number | null;
   materialChange: 'clear' | 'subtle' | 'none' | null;
   releaseReadiness: 'ready' | 'review' | 'blocked' | null;
+  algorithmEngine: string | null;
+  algorithmIntent: string | null;
+  algorithmConfidence: number | null;
 }
 
 export class ServerRemasterError extends Error {
@@ -39,7 +42,9 @@ const parseContentDispositionFileName = (value: string | null) => {
 };
 
 const readNumberHeader = (headers: Headers, name: string) => {
-  const value = Number(headers.get(name));
+  const rawValue = headers.get(name);
+  if (rawValue === null || rawValue.trim() === '') return null;
+  const value = Number(rawValue);
   return Number.isFinite(value) ? value : null;
 };
 
@@ -100,5 +105,8 @@ export const remasterTrackOnServer = async (
     limiterGainReductionDb: readNumberHeader(response.headers, 'X-Remaster-Limiter-Reduction-Db'),
     materialChange: readMaterialChange(response.headers),
     releaseReadiness: readReleaseReadiness(response.headers),
+    algorithmEngine: response.headers.get('X-Remaster-Algorithm-Engine'),
+    algorithmIntent: response.headers.get('X-Remaster-Algorithm-Intent'),
+    algorithmConfidence: readNumberHeader(response.headers, 'X-Remaster-Algorithm-Confidence'),
   };
 };

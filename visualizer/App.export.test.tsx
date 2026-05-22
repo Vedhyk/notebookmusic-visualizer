@@ -2,6 +2,8 @@ import React from 'react';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import App from './App';
+import { analyzeTrackOnServer } from './lib/services/trackAnalysis';
+import { remasterTrackOnServer } from './lib/services/remasterTrack';
 
 vi.mock('@ffmpeg/ffmpeg', () => ({
     FFmpeg: class {
@@ -24,6 +26,38 @@ vi.mock('./lib/services/trackAnalysis', () => ({
         modelVersion: 'test',
         processingTimestamp: '2026-05-21T00:00:00.000Z',
         warnings: [],
+    }),
+}));
+
+vi.mock('./lib/services/remasterTrack', () => ({
+    ServerRemasterError: class ServerRemasterError extends Error {
+        status: number;
+        code?: string;
+
+        constructor(message: string, status: number, code?: string) {
+            super(message);
+            this.status = status;
+            this.code = code;
+        }
+    },
+    remasterTrackOnServer: vi.fn().mockResolvedValue({
+        blob: new Blob(['wav'], { type: 'audio/wav' }),
+        fileName: 'qa-tone.remastered-24bit.wav',
+        mimeType: 'audio/wav',
+        sampleRate: 48000,
+        bitDepth: 24,
+        engine: 'server-pcm-wav-v1.1',
+        targetIntegratedLufs: -12,
+        outputIntegratedLufs: -12.1,
+        outputTruePeakDbfs: -1,
+        deltaIntegratedLufs: 1.2,
+        deltaRmsDb: 1.4,
+        limiterGainReductionDb: 0.5,
+        materialChange: 'clear',
+        releaseReadiness: 'ready',
+        algorithmEngine: 'AI Mastering Architect v2',
+        algorithmIntent: 'vocal_polish',
+        algorithmConfidence: 0.72,
     }),
 }));
 
@@ -257,4 +291,52 @@ describe('App export flow', () => {
         expect(screen.getByText('Render Time')).toBeInTheDocument();
         expect(screen.getByText('Load a track before exporting.')).toBeInTheDocument();
     });
+
+    it('passes the loaded reference analysis into server remaster release', async () => {
+        const trackAnalysis = {
+            analysisVersion: 'track',
+            modelVersion: 'test',
+            processingTimestamp: '2026-05-21T00:00:00.000Z',
+            warnings: [],
+        };
+        const referenceAnalysis = {
+            analysisVersion: 'reference',
+            modelVersion: 'test',
+            processingTimestamp: '2026-05-21T00:00:00.000Z',
+            measured: {
+                loudness: {
+                    integratedLoudnessLufs: { value: -12 },
+                },
+            },
+            warnings: [],
+        };
+        vi.mocked(analyzeTrackOnServer)
+            .mockResolvedValueOnce(trackAnalysis as any)
+            .mockResolvedValueOnce(referenceAnalysis as any);
+
+        const { container } = render(<App />);
+        const playlistInput = container.querySelector('#f-playlist') as HTMLInputElement;
+        const referenceInput = container.querySelector('#f-ref') as HTMLInputElement;
+        const audioFile = new File([new Uint8Array([1, 2, 3, 4])], 'qa-tone.wav', { type: 'audio/wav' });
+        const referenceFile = new File([new Uint8Array([5, 6, 7, 8])], 'reference.wav', { type: 'audio/wav' });
+
+        fireEvent.change(playlistInput, { target: { files: [audioFile] } });
+        await screen.findByText('qa-tone');
+        await waitFor(() => {
+            expect(screen.getByRole('button', { name: /Release Remaster for qa-tone/i })).toBeEnabled();
+        });
+
+        fireEvent.change(referenceInput, { target: { files: [referenceFile] } });
+        await waitFor(() => {
+            expect(analyzeTrackOnServer).toHaveBeenCalledTimes(2);
+        });
+
+        fireEvent.click(screen.getByRole('button', { name: /Release Remaster for qa-tone/i }));
+
+        await waitFor(() => {
+            expect(remasterTrackOnServer).toHaveBeenCalled();
+        });
+        const [, , options] = vi.mocked(remasterTrackOnServer).mock.calls[0];
+        expect(options).toEqual({ referenceAnalysis });
+    }, 10000);
 });
