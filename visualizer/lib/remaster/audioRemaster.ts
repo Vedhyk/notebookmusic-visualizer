@@ -205,20 +205,50 @@ export const finalizeRemasterChannels = (
     }
   }
 
-  let peak = 0;
-  for (const channel of finalized) {
-    for (let i = 0; i < channel.length; i++) {
-      peak = Math.max(peak, Math.abs(channel[i]));
+  const measurePeak = () => {
+    let peak = 0;
+    for (const channel of finalized) {
+      for (let i = 0; i < channel.length; i++) {
+        peak = Math.max(peak, Math.abs(channel[i]));
+      }
+    }
+    return peak;
+  };
+
+  const applySoftLimiter = (ceiling: number) => {
+    const kneeStart = ceiling * 0.72;
+    const kneeDepth = Math.max(0.0001, ceiling - kneeStart);
+    const shape = Math.tanh(1.8);
+
+    for (const channel of finalized) {
+      for (let i = 0; i < channel.length; i++) {
+        const sample = channel[i];
+        const abs = Math.abs(sample);
+        if (abs <= kneeStart) continue;
+        const normalized = (abs - kneeStart) / kneeDepth;
+        const limitedAbs = Math.min(
+          ceiling,
+          kneeStart + kneeDepth * (Math.tanh(normalized * 1.8) / shape)
+        );
+        channel[i] = Math.sign(sample) * limitedAbs;
+      }
+    }
+  };
+
+  const ceiling = dbToGain(profile.output.peakCeilingDbfs);
+  const lift = dbToGain(profile.output.maxPostGainDb);
+  if (Number.isFinite(lift) && lift !== 1) {
+    for (const channel of finalized) {
+      for (let i = 0; i < channel.length; i++) channel[i] *= lift;
     }
   }
 
-  const ceiling = dbToGain(profile.output.peakCeilingDbfs);
-  const lift = peak > 0 ? Math.min(dbToGain(profile.output.maxPostGainDb), ceiling / peak) : 1;
-  const scale = peak > ceiling ? ceiling / peak : lift;
-
-  if (Number.isFinite(scale) && scale !== 1) {
+  if (measurePeak() > ceiling) applySoftLimiter(ceiling);
+  const finalPeak = measurePeak();
+  if (finalPeak > ceiling) {
+    const safetyScale = ceiling / finalPeak;
     for (const channel of finalized) {
-      for (let i = 0; i < channel.length; i++) channel[i] *= scale;
+      for (let i = 0; i < channel.length; i++) channel[i] *= safetyScale;
     }
   }
 

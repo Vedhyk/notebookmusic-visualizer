@@ -52,7 +52,10 @@ export const onRequestPost: PagesFunction<RemasterTrackEnv> = async ({ request }
         'X-Remaster-Target-Lufs': String(result.qualityReport.targetIntegratedLufs),
         'X-Remaster-Output-Lufs': String(result.qualityReport.output.integratedLoudnessLufs),
         'X-Remaster-Output-True-Peak-Dbfs': String(result.qualityReport.output.estimatedTruePeakDbfs),
+        'X-Remaster-Delta-Lufs': String(result.qualityReport.delta.integratedLoudnessLu),
+        'X-Remaster-Delta-Rms-Db': String(result.qualityReport.delta.rmsDb),
         'X-Remaster-Limiter-Reduction-Db': String(result.qualityReport.limiterGainReductionDb),
+        'X-Remaster-Material-Change': result.qualityReport.materialChange,
         'X-Remaster-Release-Readiness': result.qualityReport.releaseReadiness,
       },
     });

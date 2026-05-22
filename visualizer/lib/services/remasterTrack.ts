@@ -11,7 +11,10 @@ export interface ServerRemasterResult {
   targetIntegratedLufs: number | null;
   outputIntegratedLufs: number | null;
   outputTruePeakDbfs: number | null;
+  deltaIntegratedLufs: number | null;
+  deltaRmsDb: number | null;
   limiterGainReductionDb: number | null;
+  materialChange: 'clear' | 'subtle' | 'none' | null;
   releaseReadiness: 'ready' | 'review' | 'blocked' | null;
 }
 
@@ -43,6 +46,11 @@ const readNumberHeader = (headers: Headers, name: string) => {
 const readReleaseReadiness = (headers: Headers) => {
   const value = headers.get('X-Remaster-Release-Readiness');
   return value === 'ready' || value === 'review' || value === 'blocked' ? value : null;
+};
+
+const readMaterialChange = (headers: Headers) => {
+  const value = headers.get('X-Remaster-Material-Change');
+  return value === 'clear' || value === 'subtle' || value === 'none' ? value : null;
 };
 
 const readEngine = (headers: Headers): ServerRemasterResult['engine'] => {
@@ -83,7 +91,10 @@ export const remasterTrackOnServer = async (
     targetIntegratedLufs: readNumberHeader(response.headers, 'X-Remaster-Target-Lufs'),
     outputIntegratedLufs: readNumberHeader(response.headers, 'X-Remaster-Output-Lufs'),
     outputTruePeakDbfs: readNumberHeader(response.headers, 'X-Remaster-Output-True-Peak-Dbfs'),
+    deltaIntegratedLufs: readNumberHeader(response.headers, 'X-Remaster-Delta-Lufs'),
+    deltaRmsDb: readNumberHeader(response.headers, 'X-Remaster-Delta-Rms-Db'),
     limiterGainReductionDb: readNumberHeader(response.headers, 'X-Remaster-Limiter-Reduction-Db'),
+    materialChange: readMaterialChange(response.headers),
     releaseReadiness: readReleaseReadiness(response.headers),
   };
 };

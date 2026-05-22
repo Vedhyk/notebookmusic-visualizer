@@ -46,6 +46,48 @@ const createTestWav = () => {
   return buffer;
 };
 
+const createNearCeilingTransientWav = () => {
+  const sampleRate = 48000;
+  const channels = 2;
+  const bitDepth = 16;
+  const bytesPerSample = bitDepth / 8;
+  const sampleCount = sampleRate * 4;
+  const dataSize = sampleCount * channels * bytesPerSample;
+  const buffer = new ArrayBuffer(44 + dataSize);
+  const view = new DataView(buffer);
+
+  writeAscii(view, 0, 'RIFF');
+  view.setUint32(4, 36 + dataSize, true);
+  writeAscii(view, 8, 'WAVE');
+  writeAscii(view, 12, 'fmt ');
+  view.setUint32(16, 16, true);
+  view.setUint16(20, 1, true);
+  view.setUint16(22, channels, true);
+  view.setUint32(24, sampleRate, true);
+  view.setUint32(28, sampleRate * channels * bytesPerSample, true);
+  view.setUint16(32, channels * bytesPerSample, true);
+  view.setUint16(34, bitDepth, true);
+  writeAscii(view, 36, 'data');
+  view.setUint32(40, dataSize, true);
+
+  let offset = 44;
+  for (let i = 0; i < sampleCount; i++) {
+    const t = i / sampleRate;
+    const transientPhase = t % 0.5;
+    const transient = transientPhase < 0.002 ? 0.88 * Math.exp(-transientPhase * 1200) : 0;
+    const body = Math.sin(2 * Math.PI * 95 * t) * 0.105
+      + Math.sin(2 * Math.PI * 780 * t) * 0.055
+      + Math.sin(2 * Math.PI * 4600 * t) * 0.018;
+    const left = Math.max(-0.88, Math.min(0.88, body + transient));
+    const right = Math.max(-0.88, Math.min(0.88, body * 0.92 + transient * 0.96));
+    view.setInt16(offset, Math.round(left * 32767), true);
+    view.setInt16(offset + 2, Math.round(right * 32767), true);
+    offset += 4;
+  }
+
+  return buffer;
+};
+
 const analysis = {
   measured: {
     technical: {
@@ -79,6 +121,28 @@ const analysis = {
   remasterStrategy: {
     loudnessTargetGuidance: {
       truePeakCeilingDbtp: -1,
+    },
+  },
+} as unknown as TrackAnalysisResult;
+
+const nearCeilingAnalysis = {
+  ...analysis,
+  measured: {
+    ...analysis.measured,
+    loudness: {
+      integratedLoudnessLufs: { value: -15.9 },
+      truePeakDbfs: { value: -1.1 },
+    },
+    spectral: {
+      bassIntensity: { value: 0.34 },
+      lowMidMuddiness: { value: 0.38 },
+      brightness: { value: 0.32 },
+      harshnessRisk: { value: 0.2 },
+    },
+    risks: {
+      clippingOrOverLimitingRisk: { label: 'low' },
+      phaseRisk: { label: 'low' },
+      noiseRisk: { label: 'low' },
     },
   },
 } as unknown as TrackAnalysisResult;
@@ -134,6 +198,18 @@ describe('renderHighEndWavOnServer', () => {
     expect(read24BitPeak(result.wavBuffer)).toBeLessThanOrEqual(result.profile.output.peakCeilingDbfs + 0.1);
     expect(result.qualityReport.releaseReadiness).not.toBe('blocked');
     expect(result.profile.releaseNotes.some((note) => note.includes('Output quality report'))).toBe(true);
+  });
+
+  it('adds measurable density for near-ceiling sources instead of returning matching macro meters', async () => {
+    const result = await renderHighEndWavOnServer({
+      audioFile: new File([createNearCeilingTransientWav()], 'near-ceiling.wav', { type: 'audio/wav' }),
+      analysis: nearCeilingAnalysis,
+    });
+
+    expect(result.qualityReport.output.rmsDbfs).toBeGreaterThan(result.qualityReport.input.rmsDbfs + 0.6);
+    expect(result.qualityReport.output.estimatedTruePeakDbfs).toBeLessThanOrEqual(result.profile.output.peakCeilingDbfs + 0.1);
+    expect(result.qualityReport.delta.rmsDb).toBeGreaterThan(0.6);
+    expect(result.qualityReport.materialChange).toBe('clear');
   });
 
   it('rejects compressed files instead of pretending server DSP was possible', async () => {

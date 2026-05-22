@@ -247,10 +247,16 @@ export default function App() {
             const peakLabel = 'outputTruePeakDbfs' in result && typeof result.outputTruePeakDbfs === 'number'
                 ? `, ${result.outputTruePeakDbfs.toFixed(1)} dBTP`
                 : '';
+            const deltaLabel = 'deltaRmsDb' in result && typeof result.deltaRmsDb === 'number'
+                ? `, ${result.deltaRmsDb >= 0 ? '+' : ''}${result.deltaRmsDb.toFixed(1)} dB RMS`
+                : '';
+            const changeLabel = 'materialChange' in result && result.materialChange === 'none'
+                ? ' Minimal change detected.'
+                : '';
             const reviewLabel = 'releaseReadiness' in result && result.releaseReadiness === 'review'
                 ? ' Review recommended.'
                 : '';
-            showNotification(`Remaster ready: ${sampleRateLabel} / ${result.bitDepth || 24}-bit WAV${loudnessLabel}${peakLabel}.${reviewLabel}`, 'success');
+            showNotification(`Remaster ready: ${sampleRateLabel} / ${result.bitDepth || 24}-bit WAV${loudnessLabel}${peakLabel}${deltaLabel}.${changeLabel}${reviewLabel}`, 'success');
         } catch (error: any) {
             console.error("Remaster render failed:", error);
             showNotification(`Remaster render failed: ${error?.message || 'Could not render this track.'}`, 'error');

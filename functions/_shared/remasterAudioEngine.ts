@@ -44,10 +44,20 @@ export interface RemasterQualityMetrics {
 export interface RemasterQualityReport {
   input: RemasterQualityMetrics;
   output: RemasterQualityMetrics;
+  delta: {
+    integratedLoudnessLu: number;
+    rmsDb: number;
+    truePeakDb: number;
+    crestFactorDb: number;
+    dynamicRangeDb: number;
+    stereoWidth: number;
+    phaseCorrelation: number;
+  };
   targetIntegratedLufs: number;
   peakCeilingDbfs: number;
   loudnessLiftDb: number;
   limiterGainReductionDb: number;
+  materialChange: 'clear' | 'subtle' | 'none';
   releaseReadiness: 'ready' | 'review' | 'blocked';
   warnings: string[];
 }
@@ -549,6 +559,63 @@ const applyGain = (channels: Float32Array[], gain: number) => {
   }
 };
 
+const applySoftLimiter = (channels: Float32Array[], ceiling: number) => {
+  const kneeStart = ceiling * 0.72;
+  const kneeDepth = Math.max(0.0001, ceiling - kneeStart);
+  const shape = Math.tanh(1.8);
+  let maxReductionDb = 0;
+
+  for (const channel of channels) {
+    for (let i = 0; i < channel.length; i++) {
+      const sample = channel[i];
+      const abs = Math.abs(sample);
+      if (abs <= kneeStart) continue;
+
+      const normalized = (abs - kneeStart) / kneeDepth;
+      const limitedAbs = Math.min(
+        ceiling,
+        kneeStart + kneeDepth * (Math.tanh(normalized * 1.8) / shape)
+      );
+      if (limitedAbs > 0 && abs > limitedAbs) {
+        maxReductionDb = Math.max(maxReductionDb, gainToDb(abs / limitedAbs));
+      }
+      channel[i] = Math.sign(sample) * limitedAbs;
+    }
+  }
+
+  return maxReductionDb;
+};
+
+const createQualityDelta = (
+  input: RemasterQualityMetrics,
+  output: RemasterQualityMetrics
+): RemasterQualityReport['delta'] => ({
+  integratedLoudnessLu: round(output.integratedLoudnessLufs - input.integratedLoudnessLufs, 2),
+  rmsDb: round(output.rmsDbfs - input.rmsDbfs, 2),
+  truePeakDb: round(output.estimatedTruePeakDbfs - input.estimatedTruePeakDbfs, 2),
+  crestFactorDb: round(output.crestFactorDb - input.crestFactorDb, 2),
+  dynamicRangeDb: round(output.dynamicRangeEstimateDb - input.dynamicRangeEstimateDb, 2),
+  stereoWidth: round(output.stereoWidth - input.stereoWidth, 3),
+  phaseCorrelation: round(output.phaseCorrelation - input.phaseCorrelation, 3),
+});
+
+const classifyMaterialChange = (delta: RemasterQualityReport['delta']): RemasterQualityReport['materialChange'] => {
+  if (
+    Math.abs(delta.integratedLoudnessLu) >= 0.75 ||
+    Math.abs(delta.rmsDb) >= 0.6 ||
+    Math.abs(delta.stereoWidth) >= 0.025 ||
+    Math.abs(delta.dynamicRangeDb) >= 0.75
+  ) return 'clear';
+  if (
+    Math.abs(delta.integratedLoudnessLu) >= 0.25 ||
+    Math.abs(delta.rmsDb) >= 0.2 ||
+    Math.abs(delta.stereoWidth) >= 0.01 ||
+    Math.abs(delta.dynamicRangeDb) >= 0.25 ||
+    Math.abs(delta.truePeakDb) >= 0.25
+  ) return 'subtle';
+  return 'none';
+};
+
 const finalizeChannels = (
   channels: Float32Array[],
   profile: ServerRemasterProfile,
@@ -576,19 +643,30 @@ const finalizeChannels = (
   applyGain(channels, dbToGain(loudnessLiftDb));
 
   const postGainTruePeak = estimatePeakLinear(channels, true);
-  const limiterScale = postGainTruePeak > 0 ? Math.min(1, ceiling / postGainTruePeak) : 1;
-  const limiterGainReductionDb = limiterScale < 1 ? Math.abs(gainToDb(limiterScale)) : 0;
-  for (const channel of channels) {
-    for (let i = 0; i < channel.length; i++) channel[i] = clamp(channel[i] * limiterScale, -1, 1);
+  const softLimiterReductionDb = postGainTruePeak > ceiling ? applySoftLimiter(channels, ceiling) : 0;
+  const postLimiterTruePeak = estimatePeakLinear(channels, true);
+  const safetyScale = postLimiterTruePeak > 0 ? Math.min(1, ceiling / postLimiterTruePeak) : 1;
+  const safetyReductionDb = safetyScale < 1 ? Math.abs(gainToDb(safetyScale)) : 0;
+  if (safetyScale < 1) {
+    for (const channel of channels) {
+      for (let i = 0; i < channel.length; i++) channel[i] *= safetyScale;
+    }
   }
+  for (const channel of channels) {
+    for (let i = 0; i < channel.length; i++) channel[i] = clamp(channel[i], -1, 1);
+  }
+  const limiterGainReductionDb = Math.max(softLimiterReductionDb, safetyReductionDb);
 
   const outputMetrics = analyzeQualityMetrics(channels, profile.output.sampleRate);
+  const delta = createQualityDelta(inputMetrics, outputMetrics);
+  const materialChange = classifyMaterialChange(delta);
   const warnings: string[] = [];
   if (inputMetrics.clippedSampleRatio > 0.001) warnings.push('Input has digital clipping; release should be reviewed by ear.');
   if (inputMetrics.phaseCorrelation < 0.15) warnings.push('Input stereo phase is risky; mono compatibility should be checked.');
   if (limiterGainReductionDb > 3) warnings.push('Limiter reduction exceeded 3 dB; output may lose punch.');
   if (outputMetrics.estimatedTruePeakDbfs > profile.output.peakCeilingDbfs + 0.1) warnings.push('Estimated true peak is above the requested ceiling.');
   if (outputMetrics.integratedLoudnessLufs > profile.output.targetIntegratedLufs + 1.5) warnings.push('Output is louder than the selected target and may normalize down on streaming platforms.');
+  if (materialChange === 'none') warnings.push('Measured remaster delta is very small; source may already be mastered or processing may need a stronger profile.');
 
   const releaseReadiness: RemasterQualityReport['releaseReadiness'] = outputMetrics.estimatedTruePeakDbfs > profile.output.peakCeilingDbfs + 0.2
     || outputMetrics.clippedSampleRatio > 0.001
@@ -602,10 +680,12 @@ const finalizeChannels = (
     qualityReport: {
       input: inputMetrics,
       output: outputMetrics,
+      delta,
       targetIntegratedLufs: profile.output.targetIntegratedLufs,
       peakCeilingDbfs: profile.output.peakCeilingDbfs,
       loudnessLiftDb: round(loudnessLiftDb, 2),
       limiterGainReductionDb: round(limiterGainReductionDb, 2),
+      materialChange,
       releaseReadiness,
       warnings,
     },

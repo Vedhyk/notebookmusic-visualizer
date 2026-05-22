@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   createHighEndRemasterProfile,
   encodeWavFromChannels,
+  finalizeRemasterChannels,
   nameHighEndRemasterFile,
 } from './audioRemaster';
 import type { TrackAnalysisResult } from '../services/trackAnalysis';
@@ -125,6 +126,68 @@ describe('encodeWavFromChannels', () => {
     expect(text(36, 4)).toBe('data');
     expect(view.getUint32(40, true)).toBe(18);
     expect(wav.byteLength).toBe(62);
+  });
+});
+
+describe('finalizeRemasterChannels', () => {
+  const rmsDb = (channel: Float32Array) => {
+    let sumSquares = 0;
+    for (const sample of channel) sumSquares += sample * sample;
+    return 20 * Math.log10(Math.sqrt(sumSquares / channel.length));
+  };
+
+  const peakDb = (channels: Float32Array[]) => {
+    let peak = 0;
+    for (const channel of channels) {
+      for (const sample of channel) peak = Math.max(peak, Math.abs(sample));
+    }
+    return 20 * Math.log10(Math.max(peak, Number.EPSILON));
+  };
+
+  it('uses soft limiting so near-ceiling browser fallback remasters gain density', () => {
+    const profile = createHighEndRemasterProfile(makeAnalysis({
+      measured: {
+        technical: {
+          sampleRate: { value: 48000 },
+          bitDepth: { value: 16 },
+          channels: { value: 2 },
+        },
+        loudness: {
+          integratedLoudnessLufs: { value: -15.9 },
+          truePeakDbfs: { value: -1.1 },
+        },
+        spectral: {
+          bassIntensity: { value: 0.34 },
+          lowMidMuddiness: { value: 0.38 },
+          brightness: { value: 0.32 },
+          harshnessRisk: { value: 0.2 },
+        },
+        stereo: {
+          stereoWidth: { value: 0.25 },
+          phaseCorrelation: { value: 0.75 },
+        },
+        risks: {
+          clippingOrOverLimitingRisk: { label: 'low' },
+          phaseRisk: { label: 'low' },
+          noiseRisk: { label: 'low' },
+        },
+      } as any,
+    }));
+    const left = new Float32Array(48000);
+    const right = new Float32Array(48000);
+    for (let i = 0; i < left.length; i++) {
+      const t = i / 48000;
+      const transient = t % 0.5 < 0.002 ? 0.88 * Math.exp(-(t % 0.5) * 1200) : 0;
+      const body = Math.sin(2 * Math.PI * 110 * t) * 0.105;
+      left[i] = Math.max(-0.88, Math.min(0.88, body + transient));
+      right[i] = Math.max(-0.88, Math.min(0.88, body * 0.94 + transient * 0.96));
+    }
+
+    const inputRms = rmsDb(left);
+    const finalized = finalizeRemasterChannels([left, right], profile);
+
+    expect(rmsDb(finalized[0])).toBeGreaterThan(inputRms + 0.4);
+    expect(peakDb(finalized)).toBeLessThanOrEqual(profile.output.peakCeilingDbfs + 0.1);
   });
 });
 
