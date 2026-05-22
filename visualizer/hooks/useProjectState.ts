@@ -30,7 +30,8 @@ export function useProjectState(showNotification?: (message: string, type?: 'inf
             try {
                 const savedPresets = window.localStorage.getItem(PRESETS_KEY);
                 if (savedPresets) {
-                    setCustomPresets(JSON.parse(savedPresets));
+                    const parsed = JSON.parse(savedPresets);
+                    setCustomPresets(Array.isArray(parsed) ? parsed : []);
                 }
 
                 const savedSettingsStr = window.localStorage.getItem(SETTINGS_KEY);
@@ -38,7 +39,8 @@ export function useProjectState(showNotification?: (message: string, type?: 'inf
                     const savedSettings = JSON.parse(savedSettingsStr) as AppState;
                     
                     const restoredPlaylist: Track[] = [];
-                    for (const trackMeta of savedSettings.playlist) {
+                    const savedPlaylist = Array.isArray(savedSettings.playlist) ? savedSettings.playlist : [];
+                    for (const trackMeta of savedPlaylist) {
                         const audioBlob = await getFile(`track_audio_${trackMeta.id}`);
                         if (audioBlob) {
                             const audioFile = new File([audioBlob], trackMeta.name + '.mp3', { type: audioBlob.type || 'audio/mpeg' });

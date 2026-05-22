@@ -96,8 +96,8 @@ export const PlaylistView: React.FC<PlaylistViewProps> = ({
 
     const handleBatchSync = () => {
         // Find all tracks without lyrics
-        const tracksToSync = tracks
-            .map((t, i) => (!t.lyricFile ? i : -1))
+        const tracksToSync = (Array.isArray(tracks) ? tracks : [])
+            .map((t, i) => (!t?.lyricFile ? i : -1))
             .filter(i => i !== -1);
             
         if (tracksToSync.length > 0) {
@@ -332,7 +332,7 @@ export const PlaylistView: React.FC<PlaylistViewProps> = ({
 
             <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar p-3">
                 <div className="flex flex-col gap-1">
-                    {tracks.map((track, i) => {
+                    {(Array.isArray(tracks) ? tracks : []).map((track, i) => {
                         const isActive = i === currentIndex;
                         const isDragged = i === draggedIndex;
                         return (

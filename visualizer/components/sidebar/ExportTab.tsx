@@ -109,7 +109,7 @@ export function ExportTab({
                     </div>
                     {customPresets.length > 0 && (
                         <div className="space-y-1.5 max-h-40 overflow-y-auto custom-scrollbar pr-1">
-                            {customPresets.map((p, i) => (
+                            {(Array.isArray(customPresets) ? customPresets : []).map((p, i) => (
                                 <div key={i} className="flex items-center gap-1 group rounded-xl hover:bg-white/5 p-1 transition-colors border border-transparent hover:border-white/5">
                                     <button onClick={() => loadCustomPreset(p)} className="flex-1 text-left text-[11px] text-neutral-400 group-hover:text-white font-medium truncate px-2.5 py-1.5 transition-colors">{p.name}</button>
                                     <button onClick={() => deletePreset(i)} className="text-neutral-600 hover:text-red-400 p-1.5 opacity-50 group-hover:opacity-100 transition-all">
