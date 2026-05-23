@@ -157,12 +157,79 @@ const installShortAudioContext = () => {
     (global as any).webkitAudioContext = ShortAudioContextMock as any;
 };
 
+const installAudioContextWithDuration = (duration: number) => {
+    class TimedAudioContextMock {
+        state = 'running';
+        currentTime = 0;
+        destination = {};
+
+        createAnalyser() {
+            return {
+                fftSize: 2048,
+                smoothingTimeConstant: 0.8,
+                frequencyBinCount: 1024,
+                connect: vi.fn(),
+                disconnect: vi.fn(),
+                getByteFrequencyData: vi.fn(),
+            };
+        }
+
+        createGain() {
+            return {
+                gain: { value: 1, setValueAtTime: vi.fn() },
+                connect: vi.fn(),
+                disconnect: vi.fn(),
+            };
+        }
+
+        createMediaStreamDestination() {
+            return {
+                stream: new MediaStream(),
+                connect: vi.fn(),
+                disconnect: vi.fn(),
+            };
+        }
+
+        createBufferSource() {
+            return {
+                buffer: null,
+                connect: vi.fn(),
+                disconnect: vi.fn(),
+                start: vi.fn(),
+                stop: vi.fn(),
+                onended: null,
+            };
+        }
+
+        decodeAudioData() {
+            return Promise.resolve({
+                ...createShortAudioBuffer(),
+                duration,
+            });
+        }
+
+        resume() {
+            this.state = 'running';
+            return Promise.resolve();
+        }
+
+        suspend() {
+            this.state = 'suspended';
+            return Promise.resolve();
+        }
+    }
+
+    global.AudioContext = TimedAudioContextMock as any;
+    (global as any).webkitAudioContext = TimedAudioContextMock as any;
+};
+
 describe('App export flow', () => {
     const workerInstances: Array<{ messages: any[], transfers: Transferable[][] }> = [];
     let fileStreamMock: FileSystemWritableFileStream;
 
     beforeEach(() => {
         vi.clearAllMocks();
+        window.localStorage.clear();
         installShortAudioContext();
         workerInstances.length = 0;
         fileStreamMock = {
@@ -287,9 +354,28 @@ describe('App export flow', () => {
         fireEvent.click(screen.getByText('Render Video'));
 
         expect(await screen.findByText('Export Health')).toBeInTheDocument();
+        expect(screen.getByText('Preflight')).toBeInTheDocument();
+        expect(screen.getByText('Load and preview a track before export.')).toBeInTheDocument();
         expect(screen.getByText('File Size')).toBeInTheDocument();
         expect(screen.getByText('Render Time')).toBeInTheDocument();
         expect(screen.getByText('Load a track before exporting.')).toBeInTheDocument();
+    });
+
+    it('persists decoded audio duration back into the playlist row', async () => {
+        installAudioContextWithDuration(123);
+
+        const { container } = render(<App />);
+        const fileInput = container.querySelector('#f-playlist') as HTMLInputElement;
+        const audioFile = new File([new Uint8Array([1, 2, 3, 4])], 'duration-check.wav', { type: 'audio/wav' });
+
+        fireEvent.change(fileInput, { target: { files: [audioFile] } });
+
+        await screen.findByText('duration-check');
+        fireEvent.click(screen.getByText('duration-check'));
+
+        await waitFor(() => {
+            expect(screen.getAllByText('2:03').length).toBeGreaterThanOrEqual(2);
+        });
     });
 
     it('passes the loaded reference analysis into server remaster release', async () => {

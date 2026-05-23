@@ -4,6 +4,7 @@ import { useAudioPlayer } from './hooks/useAudioPlayer';
 import { useExportService } from './hooks/useExportService';
 import { EXPORT_PRESETS, FORMATS } from './constants';
 import { estimateExportLoad } from './lib/export/exportLoadEstimate';
+import { createExportReadinessReport } from './lib/export/exportReadiness';
 import { parseLrc } from './lib/utils/lrcParser';
 import { createExportHealthReport } from './lib/export/exportHealthReport';
 import { generateLrcFromAudio } from './lib/services/gemini';
@@ -159,6 +160,15 @@ export default function App() {
         
         try {
             const buffer = await loadAudioFile(track.file);
+            if (Math.abs((track.duration || 0) - buffer.duration) > 0.01) {
+                setSettings(prev => ({
+                    ...prev,
+                    playlist: prev.playlist.map(item => item.id === track.id
+                        ? { ...item, duration: buffer.duration }
+                        : item
+                    )
+                }));
+            }
             if (track.lyricFile) {
                 loadLrcFile(track.lyricFile);
             } else {
@@ -169,7 +179,7 @@ export default function App() {
             console.error(error);
             showNotification("Failed to load track.", 'error');
         }
-    }, [settings.playlist, updateSetting, loadAudioFile, loadLrcFile, setLyrics, play, showNotification, setAbTestActive, setOverrideBuffer]);
+    }, [settings.playlist, updateSetting, loadAudioFile, loadLrcFile, setLyrics, play, showNotification, setAbTestActive, setOverrideBuffer, setSettings]);
 
     const toggleABTest = useCallback(async () => {
         const track = settings.playlist[settings.currentTrackIndex];
@@ -478,6 +488,14 @@ export default function App() {
         videoSettings: settings.videoSettings
     }), [duration, settings.currentFormat, settings.videoSettings]);
     const exportHealthReport = useMemo(() => createExportHealthReport(settings, exportLoadEstimate), [settings, exportLoadEstimate]);
+    const exportReadinessReport = useMemo(() => createExportReadinessReport({
+        settings,
+        playbackDuration: duration,
+        lyricsLoaded: lyrics.length > 0,
+        bgLoaded: !!bgImage,
+        logoLoaded: !!logoImage,
+        exportHealthReport
+    }), [settings, duration, lyrics.length, bgImage, logoImage, exportHealthReport]);
 
     const applyExportPresetById = useCallback((id: string) => {
         setExportPreset(id);
@@ -574,6 +592,7 @@ export default function App() {
                             exportPreset={exportPreset}
                             exportLoadEstimate={exportLoadEstimate}
                             exportHealthReport={exportHealthReport}
+                            exportReadinessReport={exportReadinessReport}
                             lastOfflineExportReport={lastOfflineExportReport}
                             resetSection={resetSection}
                         />

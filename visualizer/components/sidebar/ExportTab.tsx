@@ -2,6 +2,7 @@ import React from 'react';
 import { AppState, Preset } from '../../types';
 import { ExportLoadEstimate } from '../../lib/export/exportLoadEstimate';
 import { ExportHealthReport } from '../../lib/export/exportHealthReport';
+import { ExportReadinessReport, ExportReadinessStatus } from '../../lib/export/exportReadiness';
 import type { OfflineExportReport } from '../../hooks/useExportHealth';
 import { ControlGroup, SliderRow, Select, Button, Label } from '../ui/UIComponents';
 import {
@@ -12,7 +13,10 @@ import {
     BadgeInfo,
     ChevronDown,
     Youtube,
-    UploadCloud
+    UploadCloud,
+    ShieldCheck,
+    AlertTriangle,
+    CircleX
 } from 'lucide-react';
 import {
     RESOLUTION_OPTIONS,
@@ -37,6 +41,7 @@ interface ExportTabProps {
     exportPreset: string;
     exportLoadEstimate: ExportLoadEstimate;
     exportHealthReport: ExportHealthReport;
+    exportReadinessReport: ExportReadinessReport;
     lastOfflineExportReport: OfflineExportReport | null;
     onReset?: () => void;
 }
@@ -56,6 +61,7 @@ export function ExportTab({
     exportPreset,
     exportLoadEstimate,
     exportHealthReport,
+    exportReadinessReport,
     lastOfflineExportReport,
     onReset
 }: ExportTabProps) {
@@ -74,6 +80,19 @@ export function ExportTab({
         if (mb >= 1) return `${mb.toFixed(mb >= 100 ? 0 : 1)} MB`;
         return `${Math.round(bytes / 1000)} KB`;
     };
+
+    const readinessTone: Record<ExportReadinessStatus, string> = {
+        ready: 'border-emerald-500/25 bg-emerald-500/10 text-emerald-200',
+        review: 'border-amber-500/30 bg-amber-500/10 text-amber-200',
+        blocked: 'border-red-500/30 bg-red-500/10 text-red-200',
+    };
+
+    const readinessIcon = {
+        ready: ShieldCheck,
+        review: AlertTriangle,
+        blocked: CircleX,
+    }[exportReadinessReport.status];
+    const ReadinessIcon = readinessIcon;
 
     return (
         <>
@@ -152,6 +171,48 @@ export function ExportTab({
 
                 <div className="pt-4 border-t border-white/5 space-y-3">
                     <Label>Export Engine</Label>
+                    <div className={`rounded-xl border px-3.5 py-3 ${readinessTone[exportReadinessReport.status]}`}>
+                        <div className="flex items-start justify-between gap-3">
+                            <div className="min-w-0">
+                                <div className="flex items-center gap-2">
+                                    <ReadinessIcon className="w-4 h-4 shrink-0" />
+                                    <div className="text-[10px] font-black uppercase tracking-widest opacity-80">Preflight</div>
+                                </div>
+                                <div className="mt-1 text-xs font-bold text-white">{exportReadinessReport.summary}</div>
+                            </div>
+                            <span className="shrink-0 rounded-md bg-black/20 px-2 py-1 text-[9px] font-black uppercase tracking-widest">
+                                {exportReadinessReport.status}
+                            </span>
+                        </div>
+                        <div className="mt-3 space-y-1.5">
+                            {exportReadinessReport.items.map(item => {
+                                const ItemIcon = {
+                                    ready: ShieldCheck,
+                                    review: AlertTriangle,
+                                    blocked: CircleX,
+                                }[item.status];
+
+                                return (
+                                    <div key={item.id} className="flex items-start gap-2 rounded-lg bg-black/20 px-2.5 py-2">
+                                        <ItemIcon className={`mt-0.5 w-3.5 h-3.5 shrink-0 ${
+                                            item.status === 'ready'
+                                                ? 'text-emerald-300'
+                                                : item.status === 'review'
+                                                    ? 'text-amber-300'
+                                                    : 'text-red-300'
+                                        }`} />
+                                        <div className="min-w-0 flex-1">
+                                            <div className="flex items-center justify-between gap-2">
+                                                <span className="text-[9px] font-black uppercase tracking-widest text-neutral-400">{item.label}</span>
+                                                <span className="max-w-[120px] truncate text-[10px] font-bold text-white">{item.value}</span>
+                                            </div>
+                                            <p className="mt-0.5 text-[10px] leading-relaxed text-neutral-300">{item.detail}</p>
+                                        </div>
+                                    </div>
+                                );
+                            })}
+                        </div>
+                    </div>
                     <div className="rounded-xl border border-fuchsia-500/20 bg-fuchsia-600/10 px-3.5 py-3">
                         <div className="text-xs font-bold text-white uppercase tracking-widest">Optimized MP4 Export</div>
                         <p className="text-[10px] text-neutral-400 mt-1 leading-relaxed">

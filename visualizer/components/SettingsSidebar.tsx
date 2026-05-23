@@ -2,6 +2,7 @@ import React from 'react';
 import { AppState, TabName, Preset } from '../types';
 import { ExportLoadEstimate } from '../lib/export/exportLoadEstimate';
 import { ExportHealthReport } from '../lib/export/exportHealthReport';
+import { ExportReadinessReport } from '../lib/export/exportReadiness';
 import type { OfflineExportReport } from '../hooks/useExportHealth';
 import { ControlGroup, FileButton, Label } from './ui/UIComponents';
 import {
@@ -43,6 +44,7 @@ interface SettingsSidebarProps {
     exportPreset: string;
     exportLoadEstimate: ExportLoadEstimate;
     exportHealthReport: ExportHealthReport;
+    exportReadinessReport: ExportReadinessReport;
     lastOfflineExportReport: OfflineExportReport | null;
     resetSection?: (section: 'composition' | 'effects' | 'export') => void;
 }
@@ -72,6 +74,7 @@ export function SettingsSidebar({
     exportPreset,
     exportLoadEstimate,
     exportHealthReport,
+    exportReadinessReport,
     lastOfflineExportReport,
     resetSection
 }: SettingsSidebarProps) {
@@ -130,6 +133,7 @@ export function SettingsSidebar({
                     exportPreset={exportPreset}
                     exportLoadEstimate={exportLoadEstimate}
                     exportHealthReport={exportHealthReport}
+                    exportReadinessReport={exportReadinessReport}
                     lastOfflineExportReport={lastOfflineExportReport}
                     onReset={() => resetSection && resetSection('export')}
                 />
