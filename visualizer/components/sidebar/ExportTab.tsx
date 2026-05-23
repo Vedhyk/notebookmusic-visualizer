@@ -38,6 +38,7 @@ interface ExportTabProps {
     exportLoadEstimate: ExportLoadEstimate;
     exportHealthReport: ExportHealthReport;
     lastOfflineExportReport: OfflineExportReport | null;
+    onReset?: () => void;
 }
 
 export function ExportTab({
@@ -55,7 +56,8 @@ export function ExportTab({
     exportPreset,
     exportLoadEstimate,
     exportHealthReport,
-    lastOfflineExportReport
+    lastOfflineExportReport,
+    onReset
 }: ExportTabProps) {
     const [templateKey, setTemplateKey] = React.useState(0);
     const loadTone = {
@@ -125,7 +127,7 @@ export function ExportTab({
             </ControlGroup>
 
             {/* --- EXPORT --- */}
-            <ControlGroup title="Render Video" icon={<Download className="w-4 h-4" />}>
+            <ControlGroup title="Render Video" icon={<Download className="w-4 h-4" />} onReset={onReset}>
                 <div className="space-y-3 animate-in fade-in duration-300">
                     <Label>Export Quality</Label>
                     <div className="grid grid-cols-1 gap-2">

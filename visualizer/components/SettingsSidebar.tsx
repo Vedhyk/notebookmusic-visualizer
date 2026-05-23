@@ -11,7 +11,8 @@ import {
     FileAudio,
     FileText,
     FileImage,
-    BadgeInfo
+    BadgeInfo,
+    RotateCcw
 } from 'lucide-react';
 import { CompositionTab } from './sidebar/CompositionTab';
 import { EffectsTab } from './sidebar/EffectsTab';
@@ -43,6 +44,7 @@ interface SettingsSidebarProps {
     exportLoadEstimate: ExportLoadEstimate;
     exportHealthReport: ExportHealthReport;
     lastOfflineExportReport: OfflineExportReport | null;
+    resetSection?: (section: 'composition' | 'effects' | 'export') => void;
 }
 
 export function SettingsSidebar({
@@ -70,7 +72,8 @@ export function SettingsSidebar({
     exportPreset,
     exportLoadEstimate,
     exportHealthReport,
-    lastOfflineExportReport
+    lastOfflineExportReport,
+    resetSection
 }: SettingsSidebarProps) {
     return (
         <div className={`w-[var(--sidebar-left-width)] h-full overflow-hidden border-r flex flex-col shrink-0 transition-all ${settings.transparentMode ? 'bg-black/20 border-transparent backdrop-blur-md' : 'bg-[var(--bg-surface)] border-white/5 shadow-2xl'}`}>
@@ -101,12 +104,14 @@ export function SettingsSidebar({
                     updateSetting={updateSetting}
                     activeTab={activeTab}
                     setActiveTab={setActiveTab}
+                    onReset={() => resetSection && resetSection('composition')}
                 />
 
                 {/* --- EFFECTS --- */}
                 <EffectsTab
                     settings={settings}
                     updateSetting={updateSetting}
+                    onReset={() => resetSection && resetSection('effects')}
                 />
 
                 {/* --- EXPORT --- */}
@@ -126,6 +131,7 @@ export function SettingsSidebar({
                     exportLoadEstimate={exportLoadEstimate}
                     exportHealthReport={exportHealthReport}
                     lastOfflineExportReport={lastOfflineExportReport}
+                    onReset={() => resetSection && resetSection('export')}
                 />
             </div>
         </div>

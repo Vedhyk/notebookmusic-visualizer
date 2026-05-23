@@ -16,9 +16,13 @@ export interface RenderContext {
     
     // Calculated dynamic values for the current frame
     bassAverage: number;
+    midAverage: number;
+    highAverage: number;
     average: number;
     intensity: number;
     bassPunch: number;
+    midPunch: number;
+    highPunch: number;
     rotation: number;
     logoSpin: number;
     logoBounce: number;

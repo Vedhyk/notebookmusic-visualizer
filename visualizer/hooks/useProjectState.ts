@@ -367,6 +367,35 @@ export function useProjectState(showNotification?: (message: string, type?: 'inf
         });
     }, []);
 
+    const resetSection = useCallback((section: 'composition' | 'effects' | 'export') => {
+        if (!window.confirm(`Are you sure you want to reset ${section} settings to default?`)) return;
+        setSettings(prev => {
+            if (section === 'composition') {
+                return {
+                    ...prev,
+                    bgParams: DEFAULT_STATE.bgParams,
+                    logoParams: DEFAULT_STATE.logoParams,
+                    lyricParams: DEFAULT_STATE.lyricParams,
+                    playlistParams: DEFAULT_STATE.playlistParams
+                };
+            }
+            if (section === 'effects') {
+                return {
+                    ...prev,
+                    layers: DEFAULT_STATE.layers,
+                    vizSettings: DEFAULT_STATE.vizSettings
+                };
+            }
+            if (section === 'export') {
+                return {
+                    ...prev,
+                    videoSettings: DEFAULT_STATE.videoSettings
+                };
+            }
+            return prev;
+        });
+    }, [setSettings]);
+
     return {
         settings, setSettings, updateSetting,
         customPresets, setCustomPresets,
@@ -379,6 +408,7 @@ export function useProjectState(showNotification?: (message: string, type?: 'inf
         bgFile, saveBgFile,
         logoFile, saveLogoFile,
         applyPreset, savePreset, loadCustomPreset, deletePreset,
-        handlePlaylistLoad, attachLrcToTrack, removeTrack, reorderPlaylist
+        handlePlaylistLoad, attachLrcToTrack, removeTrack, reorderPlaylist,
+        resetSection
     };
 }

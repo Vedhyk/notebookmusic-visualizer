@@ -5,7 +5,8 @@ export const ControlGroup: React.FC<{
     children: React.ReactNode;
     defaultOpen?: boolean;
     icon?: React.ReactNode;
-}> = ({ title, children, icon }) => {
+    onReset?: () => void;
+}> = ({ title, children, icon, onReset }) => {
     return (
         <div className="mb-4 overflow-hidden">
             <div className="px-3 py-2 flex items-center justify-between bg-transparent select-none text-neutral-400 border-b border-white/10 mb-2">
@@ -13,6 +14,15 @@ export const ControlGroup: React.FC<{
                     {icon && <span className="text-lg opacity-70 text-fuchsia-400">{icon}</span>}
                     <span className="text-xs font-semibold uppercase tracking-widest text-white">{title}</span>
                 </div>
+                {onReset && (
+                    <button
+                        onClick={onReset}
+                        className="text-neutral-500 hover:text-red-400 p-1 rounded-md hover:bg-red-500/10 transition-colors"
+                        title={`Reset ${title} to Default`}
+                    >
+                        <svg className="w-3.5 h-3.5" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg>
+                    </button>
+                )}
             </div>
             <div className="px-3 pt-2 space-y-4 border-l border-white/5 ml-4.5 mb-2">
                 {children}

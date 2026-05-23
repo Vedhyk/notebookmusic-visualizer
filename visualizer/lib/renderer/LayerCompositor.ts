@@ -45,25 +45,41 @@ export class LayerCompositor {
         const isPortrait = H > W;
 
         let bassAverage = 0;
+        let midAverage = 0;
+        let highAverage = 0;
         let average = 0;
 
         if (frequencyData && frequencyData.length > 0) {
-            let bassSum = 0;
-            let bassCount = Math.floor(frequencyData.length * 0.05);
-            for (let i = 0; i < bassCount; i++) bassSum += frequencyData[i];
+            const totalBins = frequencyData.length;
+            const bassCount = Math.floor(totalBins * 0.05);
+            const midCount = Math.floor(totalBins * 0.45);
+            const highCount = totalBins - bassCount - midCount;
+
+            let bassSum = 0, midSum = 0, highSum = 0, sum = 0;
+
+            for (let i = 0; i < totalBins; i++) {
+                const val = frequencyData[i];
+                sum += val;
+                if (i < bassCount) bassSum += val;
+                else if (i < bassCount + midCount) midSum += val;
+                else highSum += val;
+            }
+
             bassAverage = bassSum / Math.max(1, bassCount);
+            midAverage = midSum / Math.max(1, midCount);
+            highAverage = highSum / Math.max(1, highCount);
 
             if (settings.vizSettings.bassBoost > 0) {
                 bassAverage = Math.min(255, bassAverage * (1 + settings.vizSettings.bassBoost / 10));
             }
 
-            let sum = 0;
-            for (let i = 0; i < frequencyData.length / 4; i++) sum += frequencyData[i];
-            average = sum / Math.max(1, (frequencyData.length / 4));
+            average = sum / totalBins;
         }
 
         const intensity = settings.vizSettings.intensity;
         const bassPunch = Math.pow(bassAverage / 255, 3) * intensity;
+        const midPunch = Math.pow(midAverage / 255, 2) * intensity;
+        const highPunch = Math.pow(highAverage / 255, 2) * intensity;
 
         this.borderPulse *= 0.9;
         if (this.borderPulse < 0.01) this.borderPulse = 0;
@@ -92,7 +108,7 @@ export class LayerCompositor {
         if (settings.logoParams.animationMode === 'spin') {
             this.logoSpin += settings.logoParams.spin;
         } else if (settings.logoParams.animationMode === 'bounce') {
-            this.logoBounce = Math.sin(Date.now() / 200) * 20 * (1 + bassPunch);
+            this.logoBounce = Math.sin(Date.now() / 200) * 20 * (1 + midPunch * 1.5);
             this.logoSpin = 0;
         } else {
             this.logoSpin = 0;
@@ -100,7 +116,7 @@ export class LayerCompositor {
         }
 
         const bgPulseScale = 1 + (bassPunch * settings.bgParams.pulse * 2.0);
-        const logoPulseScale = 1 + (bassPunch * settings.logoParams.pulse * 1.5);
+        const logoPulseScale = 1 + (midPunch * settings.logoParams.pulse * 2.0);
         const orbitBeatSync = settings.layers.orbit.beatSync ?? 0.2;
         const ringBasePulse = 1 + (bassPunch * orbitBeatSync * intensity);
 
@@ -141,9 +157,13 @@ export class LayerCompositor {
             bgImage,
             logoImage,
             bassAverage,
+            midAverage,
+            highAverage,
             average,
             intensity,
             bassPunch,
+            midPunch,
+            highPunch,
             rotation: this.rotation,
             logoSpin: this.logoSpin,
             logoBounce: this.logoBounce,
@@ -160,21 +180,31 @@ export class LayerCompositor {
             dynamicRadius
         };
 
+        // 3D Parallax Sway
+        const timeSec = Date.now() / 1000;
+        const swayX = Math.sin(timeSec * 0.5) * 20 * (1 + bassPunch);
+        const swayY = Math.cos(timeSec * 0.7) * 20 * (1 + bassPunch);
+
         // Render
         ctx.clearRect(0, 0, W, H);
         ctx.save();
-        ctx.translate(shakeX, shakeY);
-        ctx.shadowBlur = 0;
-
-        // 1. Background
-        this.backgroundLayer.render(rctx, settings);
-
-        // 2. Snow / Beat particles
-        this.particleLayer.render(rctx, settings);
-
-        // 3. Center translation block
+        
+        // 1. Background (Moves least, creates depth)
         ctx.save();
-        ctx.translate(CX, CY);
+        ctx.translate(shakeX + swayX * 0.3, shakeY + swayY * 0.3);
+        ctx.shadowBlur = 0;
+        this.backgroundLayer.render(rctx, settings);
+        ctx.restore();
+
+        // 2. Snow / Beat particles (Moves most, foreground effect)
+        ctx.save();
+        ctx.translate(shakeX + swayX * 1.5, shakeY + swayY * 1.5);
+        this.particleLayer.render(rctx, settings);
+        ctx.restore();
+
+        // 3. Center translation block (Moves normally)
+        ctx.save();
+        ctx.translate(CX + shakeX + swayX, CY + shakeY + swayY);
 
         this.orbitLayer.render(rctx, settings);
         this.barsLayer.render(rctx, settings);
@@ -186,8 +216,8 @@ export class LayerCompositor {
 
         this.logoLayer.render(rctx, settings);
 
-        ctx.restore();
-        ctx.restore();
+        ctx.restore(); // end center translation
+        ctx.restore(); // end global save
 
         ctx.shadowBlur = 0;
 

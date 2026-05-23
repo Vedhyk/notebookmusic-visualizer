@@ -4,18 +4,19 @@ import { ControlGroup, SliderRow, Select, Toggle, ColorInput } from '../ui/UICom
 import { Layers, Waves } from 'lucide-react';
 
 interface EffectsTabProps {
-    settings: AppState;
     updateSetting: (path: string, value: any) => void;
+    onReset?: () => void;
 }
 
 export function EffectsTab({
     settings,
-    updateSetting
+    updateSetting,
+    onReset
 }: EffectsTabProps) {
     return (
         <>
             {/* --- EFFECTS --- */}
-            <ControlGroup title="Layers & Effects" icon={<Layers className="w-4 h-4" />}>
+            <ControlGroup title="Layers & Effects" icon={<Layers className="w-4 h-4" />} onReset={onReset}>
                 <div className="space-y-4">
                     <div className="bg-white/5 p-3 rounded-xl border border-white/5 space-y-3">
                         <Toggle label="Neon Orbit" checked={settings.layers.orbit.active} onChange={v => updateSetting('layers.orbit.active', v)} />
@@ -108,7 +109,7 @@ export function EffectsTab({
             </ControlGroup>
 
             {/* --- AUDIO --- */}
-            <ControlGroup title="Audio Reactivity" icon={<Waves className="w-4 h-4" />}>
+            <ControlGroup title="Audio Reactivity" icon={<Waves className="w-4 h-4" />} onReset={onReset}>
                 <div className="space-y-4">
                     <SliderRow label="Bass Impact" value={settings.vizSettings.bassBoost} min={0} max={20} step={1} onChange={v => updateSetting('vizSettings.bassBoost', v)} />
                     <SliderRow label="Sync Intensity" value={settings.vizSettings.intensity} min={0.5} max={3} step={0.1} onChange={v => updateSetting('vizSettings.intensity', v)} />

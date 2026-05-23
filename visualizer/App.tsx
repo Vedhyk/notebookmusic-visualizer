@@ -73,7 +73,8 @@ export default function App() {
         bgFile, saveBgFile,
         logoFile, saveLogoFile,
         applyPreset, savePreset, loadCustomPreset, deletePreset,
-        handlePlaylistLoad, attachLrcToTrack, removeTrack, reorderPlaylist
+        handlePlaylistLoad, attachLrcToTrack, removeTrack, reorderPlaylist,
+        resetSection
     } = useProjectState(showNotification);
 
     // Keep refs bridging audio to export component
@@ -574,10 +575,28 @@ export default function App() {
                             exportLoadEstimate={exportLoadEstimate}
                             exportHealthReport={exportHealthReport}
                             lastOfflineExportReport={lastOfflineExportReport}
+                            resetSection={resetSection}
                         />
 
                         <div className="flex-1 flex flex-col relative overflow-hidden bg-[radial-gradient(ellipse_at_center,_var(--tw-gradient-stops))] from-fuchsia-900/10 via-[#0f0e17] to-black border-x border-white/5">
-                            <div className="flex-1 relative flex items-center justify-center mt-6 mb-2 mx-8 z-10 perspective-2000">
+                            
+                            {/* --- FORMAT TOGGLE (ASPECT RATIO) --- */}
+                            <div className="absolute top-4 right-8 z-30 flex bg-black/40 backdrop-blur-md rounded-lg border border-white/10 p-1 shadow-lg">
+                                <button
+                                    onClick={() => updateSetting('currentFormat', 'youtube')}
+                                    className={`px-3 py-1.5 text-[10px] font-bold uppercase tracking-widest rounded-md transition-all ${settings.currentFormat === 'youtube' ? 'bg-fuchsia-600 text-white shadow-inner' : 'text-neutral-400 hover:text-white hover:bg-white/10'}`}
+                                >
+                                    16:9 (YouTube)
+                                </button>
+                                <button
+                                    onClick={() => updateSetting('currentFormat', 'tiktok')}
+                                    className={`px-3 py-1.5 text-[10px] font-bold uppercase tracking-widest rounded-md transition-all ${settings.currentFormat === 'tiktok' ? 'bg-fuchsia-600 text-white shadow-inner' : 'text-neutral-400 hover:text-white hover:bg-white/10'}`}
+                                >
+                                    9:16 (TikTok)
+                                </button>
+                            </div>
+
+                            <div className="flex-1 relative flex items-center justify-center mt-16 mb-6 mx-8 z-10 perspective-2000">
                                 <div className={`absolute -inset-1 transition-opacity duration-500 pointer-events-none rounded-2xl border-2 ${settings.transparentMode ? 'opacity-0' : 'opacity-100 border-white/5 bg-gradient-to-br from-white/5 to-transparent'}`}></div>
                                 <div className={`absolute inset-0 transition-opacity duration-500 pointer-events-none rounded-xl border ${settings.transparentMode ? 'opacity-0' : 'opacity-100 border-fuchsia-500/20 shadow-[0_0_80px_rgba(192,38,211,0.1),inset_0_0_100px_rgba(0,0,0,0.5)]'}`}></div>
 

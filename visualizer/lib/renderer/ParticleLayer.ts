@@ -110,13 +110,14 @@ export class ParticleLayer implements VisualizerLayer {
     }
 
     render(rctx: RenderContext, settings: AppState): void {
-        const { ctx, W, H, bassPunch, frequencyData } = rctx;
+        const { ctx, W, H, highPunch, frequencyData } = rctx;
 
         // Render Snow
         if (settings.layers.snow.active) {
             const beatSync = settings.layers.snow.beatSync;
-            const beatBoost = bassPunch * beatSync;
-            const sizePulse = 1 + (bassPunch * beatSync * 0.6);
+            // Map High frequencies (hi-hats, cymbals) to snow particles
+            const beatBoost = highPunch * beatSync * 1.5; // Multiply by 1.5 because highs have less power
+            const sizePulse = 1 + (highPunch * beatSync * 0.8);
             const colorMode = settings.layers.snow.colorMode || 'single';
             const baseColor = settings.layers.snow.color;
 

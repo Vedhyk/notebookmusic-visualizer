@@ -9,16 +9,18 @@ interface CompositionTabProps {
     updateSetting: (path: string, value: any) => void;
     activeTab: TabName;
     setActiveTab: (tab: TabName) => void;
+    onReset?: () => void;
 }
 
 export function CompositionTab({
     settings,
     updateSetting,
     activeTab,
-    setActiveTab
+    setActiveTab,
+    onReset
 }: CompositionTabProps) {
     return (
-        <ControlGroup title="Composition" icon={<Component className="w-4 h-4" />}>
+        <ControlGroup title="Composition" icon={<Component className="w-4 h-4" />} onReset={onReset}>
             <div className="flex rounded-xl bg-white/5 p-1 mb-4 border border-white/10">
                 {(['bg', 'logo', 'lyrics', 'playlist'] as TabName[]).map(t => (
                     <button
