@@ -7,12 +7,12 @@ import { estimateExportLoad } from './lib/export/exportLoadEstimate';
 import { createExportReadinessReport } from './lib/export/exportReadiness';
 import { parseLrc } from './lib/utils/lrcParser';
 import { createExportHealthReport } from './lib/export/exportHealthReport';
-import { generateLrcFromAudio } from './lib/services/gemini';
+import { generateLrcFromAudio, analyzeTrackMoodAndMetadata } from './lib/services/gemini';
 import { createRemasterActivatedState } from './lib/remaster/remasterActivation';
 import { renderHighEndRemaster } from './lib/remaster/audioRemaster';
 import { remasterTrackOnServer, ServerRemasterError } from './lib/services/remasterTrack';
 import { analyzeTrackOnServer } from './lib/services/trackAnalysis';
-import { Track } from './types';
+import { Track, AutoThemeSocial } from './types';
 
 // Sub-components
 import { AppHeader } from './components/AppHeader';
@@ -25,6 +25,7 @@ import { RenderModal } from './components/RenderModal';
 import { RenderProgressModal } from './components/RenderProgressModal';
 import { LyricsSyncTab } from './components/LyricsSyncTab';
 import { useNotification } from './components/NotificationProvider';
+import { SocialKitModal } from './components/ui/SocialKitModal';
 
 export default function App() {
     const { showNotification } = useNotification();
@@ -33,6 +34,11 @@ export default function App() {
     const [activeTab, setActiveTab] = useState<'bg' | 'logo' | 'lyrics' | 'playlist'>('bg');
     const [activeRemasterTrackId, setActiveRemasterTrackId] = useState<string | null>(null);
     const [processingRemasterTrackId, setProcessingRemasterTrackId] = useState<string | null>(null);
+
+    // AI Auto-Theme State
+    const [socialKitData, setSocialKitData] = useState<AutoThemeSocial | null>(null);
+    const [isSocialKitOpen, setIsSocialKitOpen] = useState(false);
+    const [isAutoTheming, setIsAutoTheming] = useState(false);
 
     // A/B Testing State
     const [abTestActive, setAbTestActive] = useState(false);
@@ -148,6 +154,36 @@ export default function App() {
             showNotification(`Failed to load reference track: ${error.message}`, 'error');
         }
     }, [updateSetting, showNotification]);
+
+    const handleAutoTheme = useCallback(async () => {
+        const currentTrack = settings.playlist[settings.currentTrackIndex];
+        if (!currentTrack) {
+            showNotification('No track loaded to analyze.', 'error');
+            return;
+        }
+        
+        let lyricsText = lyrics.map(l => l.text).join('\\n');
+        
+        setIsAutoTheming(true);
+        showNotification('AI is analyzing track mood and generating theme...', 'info');
+        try {
+            const result = await analyzeTrackMoodAndMetadata(lyricsText, currentTrack.name);
+            
+            updateSetting('bgParams.color1', result.colors.bgGradientStart);
+            updateSetting('bgParams.color2', result.colors.bgGradientEnd);
+            updateSetting('layers.snow.color', result.colors.particleColor);
+            updateSetting('vizSettings.intensity', result.intensity);
+            
+            setSocialKitData(result.social);
+            setIsSocialKitOpen(true);
+            showNotification(`Theme applied! Mood: ${result.mood}`, 'success');
+        } catch (error: any) {
+            console.error(error);
+            showNotification('Failed to auto-theme track. ' + error.message, 'error');
+        } finally {
+            setIsAutoTheming(false);
+        }
+    }, [settings.playlist, settings.currentTrackIndex, lyrics, updateSetting, showNotification]);
 
     const playTrack = useCallback(async (index: number) => {
         if (index < 0 || index >= settings.playlist.length) return;
@@ -580,7 +616,7 @@ export default function App() {
                             deletePreset={deletePreset}
                             applyPreset={applyPreset}
                             handlePlaylistLoad={handlePlaylistLoad}
-                            handleLrcLoad={(file) => attachLrcToTrack(settings.currentTrackIndex, file, loadLrcFile)}
+                            handleLrcLoad={loadLrcFile}
                             handleAssetLoad={handleAssetLoad}
                             handleReferenceLoad={handleReferenceLoad}
                             lyricsLoaded={lyrics.length > 0}
@@ -595,6 +631,8 @@ export default function App() {
                             exportReadinessReport={exportReadinessReport}
                             lastOfflineExportReport={lastOfflineExportReport}
                             resetSection={resetSection}
+                            onAutoTheme={handleAutoTheme}
+                            isAutoTheming={isAutoTheming}
                         />
 
                         <div className="flex-1 flex flex-col relative overflow-hidden bg-[radial-gradient(ellipse_at_center,_var(--tw-gradient-stops))] from-fuchsia-900/10 via-[#0f0e17] to-black border-x border-white/5">
@@ -690,6 +728,12 @@ export default function App() {
             </div>
 
             {/* Modal UIs */}
+            <SocialKitModal 
+                isOpen={isSocialKitOpen} 
+                onClose={() => setIsSocialKitOpen(false)} 
+                socialData={socialKitData} 
+            />
+
             {offlineRenderProgress ? (
                 <RenderProgressModal
                     progress={offlineRenderProgress}

@@ -232,11 +232,30 @@ export interface Preset {
 
 export type TabName = 'bg' | 'logo' | 'lyrics' | 'playlist'; // Removed 'ai-sync' as it is now a top-level view
 
-// --- LyricsSync Types ---
+// --- LyricsSync & AI Theme Types ---
 export interface LrcGenerationResult {
   lrcContent: string;
   songTitle?: string;
   artist?: string;
+}
+
+export interface AutoThemeColors {
+  bgGradientStart: string;
+  bgGradientEnd: string;
+  particleColor: string;
+}
+
+export interface AutoThemeSocial {
+  youtubeTitle: string;
+  description: string;
+  tiktokHashtags: string;
+}
+
+export interface AutoThemeResult {
+  mood: string;
+  intensity: number;
+  colors: AutoThemeColors;
+  social: AutoThemeSocial;
 }
 
 export enum AppStatus {

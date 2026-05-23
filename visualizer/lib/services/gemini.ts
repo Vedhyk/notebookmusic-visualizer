@@ -192,4 +192,63 @@ export const translateLrc = async (lrcContent: string, targetLanguage: string): 
     }
 };
 
+export const analyzeTrackMoodAndMetadata = async (
+    lyrics: string,
+    title?: string,
+    artist?: string
+): Promise<any> => {
+    const prompt = `
+      You are an expert music director and synesthetic visualizer artist.
+      Analyze the following lyrics and track information to determine the mood, visual intensity, and ideal color palette.
+      Also, generate highly engaging social media metadata for a music visualizer video export.
+      
+      Track Info:
+      Title: ${title || 'Unknown'}
+      Artist: ${artist || 'Unknown'}
+      
+      Lyrics:
+      ${lyrics || '(Instrumental track or lyrics unavailable. Make an educated guess based on the title, or default to a cool electronic vibe)'}
+      
+      CRITICAL INSTRUCTIONS:
+      Return your analysis STRICTLY as a JSON object matching this schema exactly, with NO markdown formatting, NO backticks, and NO extra text:
+      {
+        "mood": "Short 2-3 word description of the mood (e.g., Dark Synthwave, Upbeat Pop, Sad Acoustic)",
+        "intensity": 1.2,
+        "colors": {
+          "bgGradientStart": "#HEX_COLOR",
+          "bgGradientEnd": "#HEX_COLOR",
+          "particleColor": "#HEX_COLOR"
+        },
+        "social": {
+          "youtubeTitle": "Engaging YouTube title",
+          "description": "Short engaging description with a call to action",
+          "tiktokHashtags": "#space #separated #hashtags"
+        }
+      }
+    `;
+
+    try {
+        const response = await retryWithBackoff(async () => {
+            return await callGemini('models/gemini-2.5-flash:generateContent', {
+                contents: [{ parts: [{ text: prompt }] }],
+                generationConfig: {
+                    temperature: 0.7,
+                    responseMimeType: "application/json",
+                },
+            });
+        });
+
+        const text = response.candidates?.[0]?.content?.parts?.[0]?.text;
+
+        if (!text) {
+            throw new Error("Failed to analyze content.");
+        }
+
+        return JSON.parse(text.trim());
+    } catch (error) {
+        console.error("Error analyzing track mood:", error);
+        throw error;
+    }
+};
+
 
