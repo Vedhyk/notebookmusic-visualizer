@@ -596,24 +596,34 @@ export default function App() {
                                 </button>
                             </div>
 
-                            <div className="flex-1 relative flex items-center justify-center mt-16 mb-6 mx-8 z-10 perspective-2000">
-                                <div className={`absolute -inset-1 transition-opacity duration-500 pointer-events-none rounded-2xl border-2 ${settings.transparentMode ? 'opacity-0' : 'opacity-100 border-white/5 bg-gradient-to-br from-white/5 to-transparent'}`}></div>
-                                <div className={`absolute inset-0 transition-opacity duration-500 pointer-events-none rounded-xl border ${settings.transparentMode ? 'opacity-0' : 'opacity-100 border-fuchsia-500/20 shadow-[0_0_80px_rgba(192,38,211,0.1),inset_0_0_100px_rgba(0,0,0,0.5)]'}`}></div>
+                            <div className="flex-1 relative flex items-center justify-center mt-16 mb-6 mx-8 z-10 perspective-2000 min-h-0">
+                                {/* Aspect Ratio Wrapper */}
+                                <div 
+                                    className="relative flex items-center justify-center transition-all duration-500"
+                                    style={{
+                                        aspectRatio: settings.currentFormat === 'tiktok' ? '9/16' : '16/9',
+                                        maxHeight: '100%',
+                                        maxWidth: '100%'
+                                    }}
+                                >
+                                    <div className={`absolute -inset-1 transition-opacity duration-500 pointer-events-none rounded-2xl border-2 ${settings.transparentMode ? 'opacity-0' : 'opacity-100 border-white/5 bg-gradient-to-br from-white/5 to-transparent'}`}></div>
+                                    <div className={`absolute inset-0 transition-opacity duration-500 pointer-events-none rounded-xl border ${settings.transparentMode ? 'opacity-0' : 'opacity-100 border-fuchsia-500/20 shadow-[0_0_80px_rgba(192,38,211,0.1),inset_0_0_100px_rgba(0,0,0,0.5)]'}`}></div>
 
-                                <div className="w-full h-full relative z-10 rounded-lg overflow-hidden shadow-2xl shadow-black transform transition-transform duration-700 hover:scale-[1.005]">
-                                    <VisualizerCanvas
-                                        settings={settings}
-                                        analyser={analyser}
-                                        audioCtx={audioCtx}
-                                        bgImage={bgImage}
-                                        logoImage={logoImage}
-                                        lyrics={lyrics}
-                                        currentTime={currentTime}
-                                        duration={duration}
-                                        isPlaying={isPlaying}
-                                        getAudioTime={getPreciseTime}
-                                        onCanvasReady={(ref) => (canvasRef as React.MutableRefObject<HTMLCanvasElement>).current = ref}
-                                    />
+                                    <div className="w-full h-full relative z-10 rounded-lg overflow-hidden shadow-2xl shadow-black transform transition-transform duration-700 hover:scale-[1.005]">
+                                        <VisualizerCanvas
+                                            settings={settings}
+                                            analyser={analyser}
+                                            audioCtx={audioCtx}
+                                            bgImage={bgImage}
+                                            logoImage={logoImage}
+                                            lyrics={lyrics}
+                                            currentTime={currentTime}
+                                            duration={duration}
+                                            isPlaying={isPlaying}
+                                            getAudioTime={getPreciseTime}
+                                            onCanvasReady={(ref) => (canvasRef as React.MutableRefObject<HTMLCanvasElement>).current = ref}
+                                        />
+                                    </div>
                                 </div>
                             </div>
 
