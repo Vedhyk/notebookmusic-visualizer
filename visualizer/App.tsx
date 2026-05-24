@@ -222,18 +222,18 @@ export default function App() {
         
         while (retries >= 0 && !success) {
             try {
-                const seed = Math.floor(Math.random() * 10000000);
-                const url = `https://image.pollinations.ai/prompt/${encodeURIComponent(prompt)}?width=1920&height=1080&nologo=true&seed=${seed}`;
+                // Use our Cloudflare worker proxy to bypass browser CSP, adblockers, and connect-src restrictions
+                const url = `/api/proxy-image?prompt=${encodeURIComponent(prompt)}`;
                 
-                // Primary approach: fetch
+                // Primary approach: fetch via our own domain
                 let blob: Blob;
                 try {
                     const response = await fetch(url, { cache: 'no-store' });
                     if (!response.ok) throw new Error(`HTTP error! status: ${response.status}`);
                     blob = await response.blob();
                 } catch (fetchErr: any) {
-                    console.warn(`Fetch failed, trying Image fallback. Error:`, fetchErr);
-                    // Fallback: Image element (bypasses connect-src restrictions in some browsers)
+                    console.warn(`Fetch proxy failed, trying Image fallback. Error:`, fetchErr);
+                    // Fallback: Image element
                     blob = await new Promise<Blob>((resolve, reject) => {
                         const img = new Image();
                         img.crossOrigin = 'anonymous';
