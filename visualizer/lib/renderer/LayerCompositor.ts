@@ -94,6 +94,7 @@ export class LayerCompositor {
             average = sum / totalBins;
         }
 
+        const radiusIntensity = settings.vizSettings.intensity;
         let intensity = settings.vizSettings.intensity;
         if (isDrop) {
             intensity *= 1.5; // Boost overall intensity by 50% during a drop
@@ -166,7 +167,7 @@ export class LayerCompositor {
         }
 
         const staticRadius = (isPortrait ? W * 0.25 : H * 0.22);
-        const dynamicRadius = staticRadius * intensity * settings.vizSettings.globalScale;
+        const dynamicRadius = staticRadius * radiusIntensity * settings.vizSettings.globalScale;
         const logoOutlineR = staticRadius * 0.9 * settings.logoParams.scale;
 
         // Build RenderContext

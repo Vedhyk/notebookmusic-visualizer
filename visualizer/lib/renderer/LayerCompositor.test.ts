@@ -59,7 +59,7 @@ const createRenderSettings = (overrides: Partial<AppState> = {}): AppState => ({
         type: 'none',
         ...(overrides.progressParams ?? {}),
     },
-    playlist: [],
+    playlist: overrides.playlist ?? [],
     textOverlay: {
         ...DEFAULT_STATE.textOverlay,
         text: '',
@@ -81,7 +81,8 @@ const stubNonOrbitLayers = (compositor: LayerCompositor) => {
 const renderAndCaptureOrbitContext = (
     settings: AppState,
     frequencyData: Uint8Array,
-    compositor = new LayerCompositor()
+    compositor = new LayerCompositor(),
+    currentTime = 0
 ) => {
     let capturedContext: RenderContext | null = null;
     stubNonOrbitLayers(compositor);
@@ -89,7 +90,7 @@ const renderAndCaptureOrbitContext = (
         capturedContext = rctx;
     });
 
-    compositor.render(createMockContext(), 1280, 720, settings, [], 0, 10, frequencyData, null, null);
+    compositor.render(createMockContext(), 1280, 720, settings, [], currentTime, 120, frequencyData, null, null);
 
     if (!capturedContext) throw new Error('Orbit layer was not rendered');
     return capturedContext;
@@ -136,5 +137,25 @@ describe('LayerCompositor orbit timing and radius', () => {
         compositor.render(createMockContext(), 1280, 720, settings, [], 1, 10, frequencyData, null, null);
 
         expect(compositor.rotation).toBe(0);
+    });
+
+    it('keeps orbit radius stable when the track enters a drop section', () => {
+        const settings = createRenderSettings({
+            playlist: [{
+                id: 'drop-check',
+                file: new File([], 'drop-check.wav'),
+                name: 'drop-check',
+                duration: 120,
+                songStructure: [{ time: 30, type: 'drop' }],
+            }],
+            currentTrackIndex: 0,
+        });
+        const frequencyData = new Uint8Array(1024).fill(255);
+        const compositor = new LayerCompositor();
+
+        const beforeDrop = renderAndCaptureOrbitContext(settings, frequencyData, compositor, 10);
+        const duringDrop = renderAndCaptureOrbitContext(settings, frequencyData, compositor, 45);
+
+        expect(beforeDrop.dynamicRadius).toBeCloseTo(duringDrop.dynamicRadius, 5);
     });
 });
