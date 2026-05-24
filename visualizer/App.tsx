@@ -222,18 +222,23 @@ export default function App() {
         
         while (retries >= 0 && !success) {
             try {
-                // Use our Cloudflare worker proxy to bypass browser CSP, adblockers, and connect-src restrictions
-                const url = `/api/proxy-image?prompt=${encodeURIComponent(prompt)}`;
+                const seed = Math.floor(Math.random() * 10000000);
+                const directUrl = `https://image.pollinations.ai/prompt/${encodeURIComponent(prompt)}?width=1920&height=1080&nologo=true&seed=${seed}`;
+                const proxyUrl = `/api/proxy-image?prompt=${encodeURIComponent(prompt)}`;
                 
-                // Primary approach: fetch via our own domain
                 let blob: Blob;
                 try {
-                    const response = await fetch(url, { cache: 'no-store' });
-                    if (!response.ok) throw new Error(`HTTP error! status: ${response.status}`);
+                    // Try our Cloudflare worker proxy first (works in production to bypass CSP)
+                    const response = await fetch(proxyUrl, { cache: 'no-store' });
+                    if (!response.ok) throw new Error(`Proxy HTTP error: ${response.status}`);
                     blob = await response.blob();
-                } catch (fetchErr: any) {
-                    console.warn(`Fetch proxy failed, trying Image fallback. Error:`, fetchErr);
-                    // Fallback: Image element
+                    
+                    if (blob.type.includes('text/html') || blob.size < 1000) {
+                        throw new Error('Proxy returned HTML or invalid data (likely local dev mode)');
+                    }
+                } catch (proxyErr: any) {
+                    console.warn(`Proxy failed, falling back to direct Image loading. Error:`, proxyErr.message);
+                    // Fallback to direct URL via Image tag (bypasses fetch CSP and works in local dev where proxy isn't available)
                     blob = await new Promise<Blob>((resolve, reject) => {
                         const img = new Image();
                         img.crossOrigin = 'anonymous';
@@ -243,13 +248,13 @@ export default function App() {
                             canvas.getContext('2d')?.drawImage(img, 0, 0);
                             canvas.toBlob(b => b ? resolve(b) : reject(new Error('Canvas toBlob failed')), 'image/jpeg', 0.95);
                         };
-                        img.onerror = () => reject(new Error('Image element failed to load the generated URL'));
-                        img.src = url;
+                        img.onerror = () => reject(new Error('Image element failed to load direct URL'));
+                        img.src = directUrl;
                     });
                 }
                 
                 if (blob.type.includes('text/html') || blob.size < 1000) {
-                    throw new Error('Received invalid image data from Pollinations (likely a 500 error page)');
+                    throw new Error('Received invalid image data from Pollinations');
                 }
                 
                 const file = new File([blob], `ai-bg-${Date.now()}.jpg`, { type: blob.type || 'image/jpeg' });
