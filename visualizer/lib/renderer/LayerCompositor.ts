@@ -125,7 +125,7 @@ export class LayerCompositor {
             this.beatDetected = false;
         }
 
-        this.rotation += settings.layers.orbit.speed + (average / 50000);
+        this.rotation += settings.layers.orbit.speed;
 
         if (settings.logoParams.animationMode === 'spin') {
             this.logoSpin += settings.logoParams.spin;
@@ -139,8 +139,7 @@ export class LayerCompositor {
 
         const bgPulseScale = 1 + (bassPunch * settings.bgParams.pulse * 2.0);
         const logoPulseScale = 1 + (midPunch * settings.logoParams.pulse * 2.0);
-        const orbitBeatSync = settings.layers.orbit.beatSync ?? 0.2;
-        const ringBasePulse = 1 + (bassPunch * orbitBeatSync * intensity);
+        const ringBasePulse = 1;
 
         let shakeX = 0, shakeY = 0;
         if (settings.bgParams.shake && bassAverage > 180) {
@@ -167,7 +166,7 @@ export class LayerCompositor {
         }
 
         const staticRadius = (isPortrait ? W * 0.25 : H * 0.22);
-        const dynamicRadius = staticRadius * intensity * settings.vizSettings.globalScale * ringBasePulse;
+        const dynamicRadius = staticRadius * intensity * settings.vizSettings.globalScale;
         const logoOutlineR = staticRadius * 0.9 * settings.logoParams.scale;
 
         // Build RenderContext

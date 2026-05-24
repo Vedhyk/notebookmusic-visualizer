@@ -7,6 +7,56 @@ import { analyzeTrackOnServer } from '../lib/services/trackAnalysis';
 const PRESETS_KEY = 'notebook_music_presets_v2';
 const SETTINGS_KEY = 'notebook_music_settings_v3';
 
+const LEGACY_ORBIT_DEFAULTS = {
+    count: 60,
+    count2: 90,
+    radiusScale: 1,
+    speed: 0.002,
+    beatSync: 0.2,
+    sensitivity: 1,
+};
+
+const upgradeLegacyDefault = (value: number | undefined, legacyValue: number, currentValue: number) => {
+    return value === undefined || value === legacyValue ? currentValue : value;
+};
+
+export function normalizeRestoredSettings(savedSettings: AppState): AppState {
+    const savedLayers = savedSettings.layers ?? DEFAULT_STATE.layers;
+    const savedOrbit = savedLayers.orbit ?? DEFAULT_STATE.layers.orbit;
+
+    const orbit = {
+        ...DEFAULT_STATE.layers.orbit,
+        ...savedOrbit,
+        count: upgradeLegacyDefault(savedOrbit.count, LEGACY_ORBIT_DEFAULTS.count, DEFAULT_STATE.layers.orbit.count),
+        count2: upgradeLegacyDefault(savedOrbit.count2, LEGACY_ORBIT_DEFAULTS.count2, DEFAULT_STATE.layers.orbit.count2),
+        radiusScale: upgradeLegacyDefault(savedOrbit.radiusScale, LEGACY_ORBIT_DEFAULTS.radiusScale, DEFAULT_STATE.layers.orbit.radiusScale),
+        speed: upgradeLegacyDefault(savedOrbit.speed, LEGACY_ORBIT_DEFAULTS.speed, DEFAULT_STATE.layers.orbit.speed),
+        beatSync: upgradeLegacyDefault(savedOrbit.beatSync, LEGACY_ORBIT_DEFAULTS.beatSync, DEFAULT_STATE.layers.orbit.beatSync),
+        sensitivity: upgradeLegacyDefault(savedOrbit.sensitivity, LEGACY_ORBIT_DEFAULTS.sensitivity, DEFAULT_STATE.layers.orbit.sensitivity),
+    };
+
+    return {
+        ...DEFAULT_STATE,
+        ...savedSettings,
+        bgParams: { ...DEFAULT_STATE.bgParams, ...savedSettings.bgParams },
+        logoParams: { ...DEFAULT_STATE.logoParams, ...savedSettings.logoParams },
+        lyricParams: { ...DEFAULT_STATE.lyricParams, ...savedSettings.lyricParams },
+        textOverlay: { ...DEFAULT_STATE.textOverlay, ...savedSettings.textOverlay },
+        progressParams: { ...DEFAULT_STATE.progressParams, ...savedSettings.progressParams },
+        layers: {
+            ...DEFAULT_STATE.layers,
+            ...savedLayers,
+            orbit,
+            bars: { ...DEFAULT_STATE.layers.bars, ...savedLayers.bars },
+            wave: { ...DEFAULT_STATE.layers.wave, ...savedLayers.wave },
+            snow: { ...DEFAULT_STATE.layers.snow, ...savedLayers.snow },
+        },
+        vizSettings: { ...DEFAULT_STATE.vizSettings, ...savedSettings.vizSettings },
+        videoSettings: { ...DEFAULT_STATE.videoSettings, ...savedSettings.videoSettings },
+        playlistParams: { ...DEFAULT_STATE.playlistParams, ...savedSettings.playlistParams },
+    };
+}
+
 export function useProjectState(showNotification?: (message: string, type?: 'info' | 'success' | 'error') => void) {
     const [settings, setSettings] = useState<AppState>(DEFAULT_STATE);
     const [customPresets, setCustomPresets] = useState<Preset[]>([]);
@@ -76,7 +126,7 @@ export function useProjectState(showNotification?: (message: string, type?: 'inf
                     }
 
                     setSettings({
-                        ...savedSettings,
+                        ...normalizeRestoredSettings(savedSettings),
                         playlist: restoredPlaylist
                     });
                 }
