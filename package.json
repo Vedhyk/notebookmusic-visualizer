@@ -4,6 +4,11 @@
   "type": "module",
   "scripts": {
     "build": "node scripts/build-cloudflare-pages.mjs",
-    "deploy:pages": "npm run build && npx wrangler pages deploy dist"
+    "deploy:pages": "npm run build && npx wrangler pages deploy dist",
+    "deploy": "wrangler deploy",
+    "preview": "wrangler dev"
+  },
+  "devDependencies": {
+    "wrangler": "^4.94.0"
   }
 }
