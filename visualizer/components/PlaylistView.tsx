@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { Track } from '../types';
 import { SparklesIcon, Loader2Icon, Wand2Icon, CheckCircleIcon } from './lyricsync/Icons';
+import { Zap } from 'lucide-react';
 
 interface PlaylistViewProps {
     tracks: Track[];
