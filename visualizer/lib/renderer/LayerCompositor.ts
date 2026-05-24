@@ -27,6 +27,7 @@ export class LayerCompositor {
     public logoBounce = 0;
     public beatDetected = false;
     public borderPulse = 0;
+    public lastSectionType = '';
 
     render(
         ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D,
@@ -48,6 +49,23 @@ export class LayerCompositor {
         let midAverage = 0;
         let highAverage = 0;
         let average = 0;
+
+        // --- AI Scene / Drop Detection ---
+        let currentSectionType = '';
+        if (settings.playlist && settings.playlist[settings.currentTrackIndex]?.songStructure) {
+            const structure = settings.playlist[settings.currentTrackIndex].songStructure!;
+            for (let i = structure.length - 1; i >= 0; i--) {
+                if (currentTime >= structure[i].time) {
+                    currentSectionType = structure[i].type.toLowerCase();
+                    break;
+                }
+            }
+        }
+
+        const isDropTransition = currentSectionType === 'drop' && this.lastSectionType !== 'drop';
+        this.lastSectionType = currentSectionType;
+        const isDrop = currentSectionType === 'drop';
+        // ---------------------------------
 
         if (frequencyData && frequencyData.length > 0) {
             const totalBins = frequencyData.length;
@@ -76,7 +94,11 @@ export class LayerCompositor {
             average = sum / totalBins;
         }
 
-        const intensity = settings.vizSettings.intensity;
+        let intensity = settings.vizSettings.intensity;
+        if (isDrop) {
+            intensity *= 1.5; // Boost overall intensity by 50% during a drop
+        }
+
         const bassPunch = Math.pow(bassAverage / 255, 3) * intensity;
         const midPunch = Math.pow(midAverage / 255, 2) * intensity;
         const highPunch = Math.pow(highAverage / 255, 2) * intensity;
@@ -126,12 +148,18 @@ export class LayerCompositor {
             shakeY = (Math.random() - 0.5) * 20 * intensity * bassPunch;
         }
 
-        const isGlitch = settings.vizSettings.glitch && (Math.random() < settings.vizSettings.glitchRate);
+        // Extra shake & glitch when a drop begins
+        if (isDropTransition) {
+            shakeX += (Math.random() - 0.5) * 100 * intensity;
+            shakeY += (Math.random() - 0.5) * 100 * intensity;
+        }
+
+        const isGlitch = (settings.vizSettings.glitch && (Math.random() < settings.vizSettings.glitchRate)) || isDropTransition;
         let glitchOffsetX = 0;
         let glitchOffsetY = 0;
 
         if (isGlitch) {
-            const str = settings.vizSettings.glitchStrength * 50;
+            const str = (isDropTransition ? 2.0 : settings.vizSettings.glitchStrength) * 50;
             shakeX += (Math.random() * str - (str / 2));
             shakeY += (Math.random() * str - (str / 2));
             glitchOffsetX = (Math.random() * str - (str / 2));

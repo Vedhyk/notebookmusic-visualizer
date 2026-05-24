@@ -39,6 +39,7 @@ export default function App() {
     const [socialKitData, setSocialKitData] = useState<AutoThemeSocial | null>(null);
     const [isSocialKitOpen, setIsSocialKitOpen] = useState(false);
     const [isAutoTheming, setIsAutoTheming] = useState(false);
+    const [isGeneratingBg, setIsGeneratingBg] = useState(false);
 
     // A/B Testing State
     const [abTestActive, setAbTestActive] = useState(false);
@@ -184,6 +185,53 @@ export default function App() {
             setIsAutoTheming(false);
         }
     }, [settings.playlist, settings.currentTrackIndex, lyrics, updateSetting, showNotification]);
+
+    const handleDetectDrops = useCallback(async (index: number) => {
+        const track = settings.playlist[index];
+        if (!track) return;
+        try {
+            showNotification(`Detecting drops for "${track.name}"...`, 'info');
+            const base64Audio = await new Promise<string>((resolve, reject) => {
+                const reader = new FileReader();
+                reader.onload = () => {
+                    const result = reader.result as string;
+                    resolve(result.split(',')[1]);
+                };
+                reader.onerror = reject;
+                reader.readAsDataURL(track.file);
+            });
+            const { analyzeSongStructure } = await import('./lib/services/gemini');
+            const structure = await analyzeSongStructure(base64Audio, track.file.type || 'audio/mpeg');
+            setSettings(prev => {
+                const newPlaylist = [...prev.playlist];
+                newPlaylist[index] = { ...newPlaylist[index], songStructure: structure };
+                return { ...prev, playlist: newPlaylist };
+            });
+            showNotification(`Structure detected for "${track.name}"!`, 'success');
+        } catch (error: any) {
+            console.error('Drop detection failed', error);
+            showNotification('Failed to detect drops: ' + error.message, 'error');
+        }
+    }, [settings.playlist, setSettings, showNotification]);
+
+    const handleGenerateBg = useCallback(async (prompt: string) => {
+        setIsGeneratingBg(true);
+        showNotification('Generating AI Background...', 'info');
+        try {
+            const url = `https://image.pollinations.ai/prompt/${encodeURIComponent(prompt)}?width=1920&height=1080&nologo=true`;
+            const response = await fetch(url);
+            if (!response.ok) throw new Error('Failed to fetch image');
+            const blob = await response.blob();
+            const file = new File([blob], `ai-bg-${Date.now()}.jpg`, { type: blob.type });
+            saveBgFile(file);
+            showNotification('AI Background applied!', 'success');
+        } catch (e: any) {
+            console.error('AI BG Error:', e);
+            showNotification('Failed to generate background', 'error');
+        } finally {
+            setIsGeneratingBg(false);
+        }
+    }, [saveBgFile, showNotification]);
 
     const playTrack = useCallback(async (index: number) => {
         if (index < 0 || index >= settings.playlist.length) return;
@@ -633,6 +681,8 @@ export default function App() {
                             resetSection={resetSection}
                             onAutoTheme={handleAutoTheme}
                             isAutoTheming={isAutoTheming}
+                            onGenerateBg={handleGenerateBg}
+                            isGeneratingBg={isGeneratingBg}
                         />
 
                         <div className="flex-1 flex flex-col relative overflow-hidden bg-[radial-gradient(ellipse_at_center,_var(--tw-gradient-stops))] from-fuchsia-900/10 via-[#0f0e17] to-black border-x border-white/5">
@@ -656,9 +706,11 @@ export default function App() {
                             <div className="flex-1 relative flex items-center justify-center mt-16 mb-6 mx-8 z-10 perspective-2000 min-h-0">
                                 {/* Aspect Ratio Wrapper */}
                                 <div 
-                                    className="relative flex items-center justify-center transition-all duration-500"
+                                    className="relative flex items-center justify-center transition-all duration-500 mx-auto"
                                     style={{
                                         aspectRatio: settings.currentFormat === 'tiktok' ? '9/16' : '16/9',
+                                        height: settings.currentFormat === 'tiktok' ? '100%' : 'auto',
+                                        width: settings.currentFormat === 'tiktok' ? 'auto' : '100%',
                                         maxHeight: '100%',
                                         maxWidth: '100%'
                                     }}
@@ -711,6 +763,7 @@ export default function App() {
                                     onAttachLyrics={(index, file) => attachLrcToTrack(index, file, loadLrcFile)}
                                     onGenerateLyrics={handleGenerateLyrics}
                                     onRenameTrack={handleRenameTrack}
+                                    onDetectDrops={handleDetectDrops}
                                     onActivateRemaster={handleActivateRemaster}
                                     onReleaseRemaster={handleReleaseRemaster}
                                     activeRemasterTrackId={activeRemasterTrackId}

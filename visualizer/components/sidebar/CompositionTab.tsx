@@ -10,6 +10,8 @@ interface CompositionTabProps {
     activeTab: TabName;
     setActiveTab: (tab: TabName) => void;
     onReset?: () => void;
+    onGenerateBg?: (prompt: string) => void;
+    isGeneratingBg?: boolean;
 }
 
 export function CompositionTab({
@@ -17,8 +19,12 @@ export function CompositionTab({
     updateSetting,
     activeTab,
     setActiveTab,
-    onReset
+    onReset,
+    onGenerateBg,
+    isGeneratingBg
 }: CompositionTabProps) {
+    const [bgPrompt, setBgPrompt] = React.useState('');
+
     return (
         <ControlGroup title="Composition" icon={<Component className="w-4 h-4" />} onReset={onReset}>
             <div className="flex rounded-xl bg-white/5 p-1 mb-4 border border-white/10">
@@ -49,7 +55,7 @@ export function CompositionTab({
                         ]}
                         onChange={v => updateSetting('bgParams.type', v)}
                     />
-                    {settings.bgParams.type !== 'image' && (
+                    {settings.bgParams.type !== 'image' ? (
                         <div className="grid grid-cols-2 gap-3 pb-2">
                             <ColorInput
                                 label="Color 1"
@@ -61,6 +67,32 @@ export function CompositionTab({
                                 value={settings.bgParams.color2}
                                 onChange={v => updateSetting('bgParams.color2', v)}
                             />
+                        </div>
+                    ) : (
+                        <div className="bg-white/5 p-3 rounded-xl border border-white/5 space-y-3 mb-2">
+                            <Label className="flex items-center gap-2">
+                                <Component className="w-3.5 h-3.5 text-fuchsia-400" /> AI Background Generator (Free)
+                            </Label>
+                            <div className="space-y-2">
+                                <input
+                                    type="text"
+                                    placeholder="e.g. Cyberpunk neon city raining"
+                                    value={bgPrompt}
+                                    onChange={e => setBgPrompt(e.target.value)}
+                                    className="w-full bg-black/20 border border-white/10 rounded-lg p-2.5 text-xs text-white placeholder:text-neutral-500 focus:border-fuchsia-500/50 outline-none transition-colors"
+                                />
+                                <button
+                                    onClick={() => onGenerateBg?.(bgPrompt)}
+                                    disabled={!bgPrompt || isGeneratingBg}
+                                    className={`w-full py-2 rounded-lg text-[10px] font-bold uppercase tracking-wider transition-all ${
+                                        isGeneratingBg
+                                            ? 'bg-fuchsia-900/50 text-fuchsia-400 cursor-not-allowed animate-pulse'
+                                            : 'bg-fuchsia-600 hover:bg-fuchsia-500 text-white'
+                                    }`}
+                                >
+                                    {isGeneratingBg ? 'Generating...' : 'Generate Image'}
+                                </button>
+                            </div>
                         </div>
                     )}
                     <SliderRow

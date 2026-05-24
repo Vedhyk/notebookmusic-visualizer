@@ -251,4 +251,58 @@ export const analyzeTrackMoodAndMetadata = async (
     }
 };
 
+export const analyzeSongStructure = async (
+    base64Audio: string,
+    mimeType: string
+): Promise<{ time: number, type: string }[]> => {
+    const prompt = `
+      Listen to this audio track carefully.
+      Your task is to identify the structural changes and "beat drops" in the song.
+      
+      CRITICAL INSTRUCTIONS:
+      Return your analysis STRICTLY as a JSON array of objects, with NO markdown formatting, NO backticks, and NO extra text.
+      Each object must have:
+      - "time": the timestamp in seconds (e.g., 45.5)
+      - "type": the type of section starting at this time. Valid types: "intro", "verse", "chorus", "drop", "bridge", "outro".
+      
+      Example:
+      [
+        { "time": 0, "type": "intro" },
+        { "time": 15.2, "type": "verse" },
+        { "time": 45.0, "type": "drop" },
+        { "time": 120.5, "type": "outro" }
+      ]
+      
+      Make sure to accurately identify high-energy moments as "drop".
+    `;
 
+    try {
+        const response = await retryWithBackoff(async () => {
+            return await callGemini('models/gemini-2.5-flash:generateContent', {
+                contents: [
+                    {
+                        parts: [
+                            { inlineData: { mimeType, data: base64Audio } },
+                            { text: prompt },
+                        ],
+                    }
+                ],
+                generationConfig: {
+                    temperature: 0.2,
+                    responseMimeType: "application/json",
+                },
+            });
+        });
+
+        const text = response.candidates?.[0]?.content?.parts?.[0]?.text;
+
+        if (!text) {
+            throw new Error("Failed to analyze song structure.");
+        }
+
+        return JSON.parse(text.trim());
+    } catch (error) {
+        console.error("Error analyzing song structure:", error);
+        throw error;
+    }
+};

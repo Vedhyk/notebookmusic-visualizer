@@ -150,6 +150,7 @@ export interface Track {
   analysisStatus?: 'pending' | 'completed' | 'error';
   analysis?: TrackAnalysisResult;
   analysisError?: string;
+  songStructure?: { time: number, type: string }[];
 }
 
 export type BatchItemStatus = 'pending' | 'processing' | 'completed' | 'error';

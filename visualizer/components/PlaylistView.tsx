@@ -11,6 +11,7 @@ interface PlaylistViewProps {
     onAttachLyrics: (index: number, file: File) => void;
     onRenameTrack: (index: number, newName: string) => void;
     onGenerateLyrics?: (index: number, syncMode?: 'auto' | 'karaoke' | 1 | 2 | 3) => Promise<void>;
+    onDetectDrops?: (index: number) => Promise<void>;
     onActivateRemaster?: (index: number) => void;
     onReleaseRemaster?: (index: number) => void;
     activeRemasterTrackId?: string | null;
@@ -24,7 +25,7 @@ interface PlaylistViewProps {
 }
 
 export const PlaylistView: React.FC<PlaylistViewProps> = ({
-    tracks, currentIndex, onPlayTrack, onRemoveTrack, onReorderPlaylist, onAttachLyrics, onRenameTrack, onGenerateLyrics,
+    tracks, currentIndex, onPlayTrack, onRemoveTrack, onReorderPlaylist, onAttachLyrics, onRenameTrack, onGenerateLyrics, onDetectDrops,
     onActivateRemaster, onReleaseRemaster, activeRemasterTrackId, processingRemasterTrackId,
     isTransparent, opacity = 0.6, blur = 4, fontSize = 14, fontFamily = "'Montserrat', sans-serif", activeIndicatorScale = 1.0
 }) => {
@@ -38,6 +39,7 @@ export const PlaylistView: React.FC<PlaylistViewProps> = ({
 
     // AI Sync state
     const [processingTracks, setProcessingTracks] = useState<Set<number>>(new Set());
+    const [detectingDrops, setDetectingDrops] = useState<Set<number>>(new Set());
     const [isBatchSyncing, setIsBatchSyncing] = useState(false);
     const [batchQueue, setBatchQueue] = useState<number[]>([]);
     
@@ -131,6 +133,23 @@ export const PlaylistView: React.FC<PlaylistViewProps> = ({
     };
 
     const getTrackDisplayName = (track: Track) => track.name.replace(/\.[^/.]+$/, "");
+
+    const handleDetectDropsClick = async (e: React.MouseEvent, index: number) => {
+        e.preventDefault();
+        e.stopPropagation();
+        if (!onDetectDrops || detectingDrops.has(index)) return;
+        
+        setDetectingDrops(prev => new Set(prev).add(index));
+        try {
+            await onDetectDrops(index);
+        } finally {
+            setDetectingDrops(prev => {
+                const next = new Set(prev);
+                next.delete(index);
+                return next;
+            });
+        }
+    };
 
     const getReleaseRemasterState = (track: Track) => {
         const displayName = getTrackDisplayName(track);
@@ -243,8 +262,6 @@ export const PlaylistView: React.FC<PlaylistViewProps> = ({
     };
 
     // Calculate background color based on transparency mode or explicit opacity
-    // Fallback logic: if transparent mode is on, we might want a lower default if opacity hasn't been touched, but here opacity IS driven by state which defaults to 0.6.
-    // So we'll just use the opacity value directly for the alpha channel.
     const bgStyle: React.CSSProperties = {
         backgroundColor: `rgba(0, 0, 0, ${opacity})`,
         backdropFilter: `blur(${blur}px)`,
@@ -348,7 +365,6 @@ export const PlaylistView: React.FC<PlaylistViewProps> = ({
                                     : 'hover:bg-white/[0.03] hover:border-white/5'
                                     } ${isDragged ? 'opacity-40 border-dashed border-white/50' : ''}`}
                             >
-                                {/* Active Indicator / Number */}
                                 <div className="min-w-[24px] flex justify-center shrink-0">
                                     {isActive ? (
                                         <div className="flex items-end gap-[1px] h-3 w-3.5 pb-0.5" style={{ transform: `scale(${(fontSize / 14) * activeIndicatorScale})`, transformOrigin: 'bottom' }}>
@@ -367,7 +383,6 @@ export const PlaylistView: React.FC<PlaylistViewProps> = ({
                                     )}
                                 </div>
 
-                                {/* Track Info - Single Line */}
                                 <div className="flex-1 min-w-0 flex items-center gap-2 overflow-hidden">
                                     {editingIndex === i ? (
                                         <input
@@ -392,15 +407,31 @@ export const PlaylistView: React.FC<PlaylistViewProps> = ({
                                     )}
                                 </div>
 
-                                {/* Duration */}
                                 <span className="text-[10px] font-mono text-white/60 shrink-0 drop-shadow-sm">
                                     {track.duration > 0
                                         ? `${Math.floor(track.duration / 60)}:${(Math.floor(track.duration % 60)).toString().padStart(2, '0')}`
                                         : ''}
                                 </span>
 
-                                {/* Controls */}
                                 <div className="flex items-center gap-1 opacity-100 bg-black/40 group-hover:bg-black/90 rounded px-1 absolute right-2 top-1/2 -translate-y-1/2 border border-white/10 group-hover:border-white/20 z-10 shadow-xl transition-all">
+                                    {onDetectDrops && (
+                                        <button
+                                            onClick={(e) => handleDetectDropsClick(e, i)}
+                                            disabled={detectingDrops.has(i) || (track as any).songStructure !== undefined}
+                                            className={`p-1.5 rounded transition-colors ${
+                                                detectingDrops.has(i) ? 'text-indigo-400 cursor-wait' :
+                                                (track as any).songStructure !== undefined ? 'text-indigo-400' :
+                                                'text-neutral-400 hover:text-indigo-400 hover:bg-indigo-400/10'
+                                            }`}
+                                            title={(track as any).songStructure !== undefined ? "Structure Detected" : "AI Detect Drops & Structure"}
+                                        >
+                                            {detectingDrops.has(i) ? (
+                                                <Loader2Icon className="w-3.5 h-3.5 animate-spin" />
+                                            ) : (
+                                                <Zap className="w-3.5 h-3.5" />
+                                            )}
+                                        </button>
+                                    )}
                                     <button
                                         onClick={(e) => moveUp(e, i)}
                                         disabled={i === 0}
@@ -408,21 +439,6 @@ export const PlaylistView: React.FC<PlaylistViewProps> = ({
                                         title="Move Up"
                                     >
                                         <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="4"><polyline points="18 15 12 9 6 15"></polyline></svg>
-                                    </button>
-                                    <button
-                                        onClick={(e) => moveDown(e, i)}
-                                        disabled={i === tracks.length - 1}
-                                        className="p-1.5 text-neutral-400 hover:text-white disabled:opacity-20 hover:bg-white/10 rounded"
-                                        title="Move Down"
-                                    >
-                                        <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="4"><polyline points="6 9 12 15 18 9"></polyline></svg>
-                                    </button>
-                                    <button
-                                        onClick={(e) => triggerFileSelect(e, i)}
-                                        className={`p-1.5 hover:bg-white/10 rounded ${track.lyricFile ? 'text-fuchsia-400' : 'text-neutral-400 hover:text-white'}`}
-                                        title={track.lyricFile ? `Lyrics attached: ${track.lyricFile.name}` : "Attach Lyrics (.lrc)"}
-                                    >
-                                        <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline><line x1="16" y1="13" x2="8" y2="13"></line><line x1="16" y1="17" x2="8" y2="17"></line><polyline points="10 9 9 9 8 9"></polyline></svg>
                                     </button>
                                     {track.lyricFile && (
                                         <button
@@ -444,6 +460,21 @@ export const PlaylistView: React.FC<PlaylistViewProps> = ({
                                             <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
                                         </button>
                                     )}
+                                    <button
+                                        onClick={(e) => moveDown(e, i)}
+                                        disabled={i === tracks.length - 1}
+                                        className="p-1.5 text-neutral-400 hover:text-white disabled:opacity-20 hover:bg-white/10 rounded"
+                                        title="Move Down"
+                                    >
+                                        <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="4"><polyline points="6 9 12 15 18 9"></polyline></svg>
+                                    </button>
+                                    <button
+                                        onClick={(e) => triggerFileSelect(e, i)}
+                                        className={`p-1.5 hover:bg-white/10 rounded ${track.lyricFile ? 'text-fuchsia-400' : 'text-neutral-400 hover:text-white'}`}
+                                        title={track.lyricFile ? `Lyrics attached: ${track.lyricFile.name}` : "Attach Lyrics (.lrc)"}
+                                    >
+                                        <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline><line x1="16" y1="13" x2="8" y2="13"></line><line x1="16" y1="17" x2="8" y2="17"></line><polyline points="10 9 9 9 8 9"></polyline></svg>
+                                    </button>
                                     {onGenerateLyrics && (
                                         <button
                                             onClick={(e) => handleSingleSync(e, i)}

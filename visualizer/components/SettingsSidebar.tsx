@@ -49,6 +49,8 @@ interface SettingsSidebarProps {
     resetSection?: (section: 'composition' | 'effects' | 'export') => void;
     onAutoTheme?: () => void;
     isAutoTheming?: boolean;
+    onGenerateBg?: (prompt: string) => void;
+    isGeneratingBg?: boolean;
 }
 
 export function SettingsSidebar({
@@ -80,7 +82,9 @@ export function SettingsSidebar({
     lastOfflineExportReport,
     resetSection,
     onAutoTheme,
-    isAutoTheming
+    isAutoTheming,
+    onGenerateBg,
+    isGeneratingBg
 }: SettingsSidebarProps) {
     return (
         <div className={`w-[var(--sidebar-left-width)] h-full overflow-hidden border-r flex flex-col shrink-0 transition-all ${settings.transparentMode ? 'bg-black/20 border-transparent backdrop-blur-md' : 'bg-[var(--bg-surface)] border-white/5 shadow-2xl'}`}>
@@ -142,6 +146,8 @@ export function SettingsSidebar({
                     activeTab={activeTab}
                     setActiveTab={setActiveTab}
                     onReset={() => resetSection && resetSection('composition')}
+                    onGenerateBg={onGenerateBg}
+                    isGeneratingBg={isGeneratingBg}
                 />
 
                 {/* --- EFFECTS --- */}
