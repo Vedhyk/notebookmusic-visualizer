@@ -224,16 +224,35 @@ export default function App() {
             try {
                 const seed = Math.floor(Math.random() * 10000000);
                 const url = `https://image.pollinations.ai/prompt/${encodeURIComponent(prompt)}?width=1920&height=1080&nologo=true&seed=${seed}`;
-                const response = await fetch(url, { cache: 'no-store' });
                 
-                if (!response.ok) throw new Error(`HTTP error! status: ${response.status}`);
-                
-                const blob = await response.blob();
-                if (blob.type.includes('text/html') || blob.size < 1000) {
-                    throw new Error('Received invalid image data from Pollinations');
+                // Primary approach: fetch
+                let blob: Blob;
+                try {
+                    const response = await fetch(url, { cache: 'no-store' });
+                    if (!response.ok) throw new Error(`HTTP error! status: ${response.status}`);
+                    blob = await response.blob();
+                } catch (fetchErr: any) {
+                    console.warn(`Fetch failed, trying Image fallback. Error:`, fetchErr);
+                    // Fallback: Image element (bypasses connect-src restrictions in some browsers)
+                    blob = await new Promise<Blob>((resolve, reject) => {
+                        const img = new Image();
+                        img.crossOrigin = 'anonymous';
+                        img.onload = () => {
+                            const canvas = document.createElement('canvas');
+                            canvas.width = img.width; canvas.height = img.height;
+                            canvas.getContext('2d')?.drawImage(img, 0, 0);
+                            canvas.toBlob(b => b ? resolve(b) : reject(new Error('Canvas toBlob failed')), 'image/jpeg', 0.95);
+                        };
+                        img.onerror = () => reject(new Error('Image element failed to load the generated URL'));
+                        img.src = url;
+                    });
                 }
                 
-                const file = new File([blob], `ai-bg-${Date.now()}.jpg`, { type: blob.type });
+                if (blob.type.includes('text/html') || blob.size < 1000) {
+                    throw new Error('Received invalid image data from Pollinations (likely a 500 error page)');
+                }
+                
+                const file = new File([blob], `ai-bg-${Date.now()}.jpg`, { type: blob.type || 'image/jpeg' });
                 saveBgFile(file);
                 showNotification('AI Background applied!', 'success');
                 success = true;
@@ -241,9 +260,9 @@ export default function App() {
                 console.error(`AI BG Error (retries left: ${retries}):`, e);
                 retries--;
                 if (retries < 0) {
-                    showNotification('Failed to generate background. Please try another prompt.', 'error');
+                    showNotification(`Failed to generate: ${e.message}`, 'error');
                 } else {
-                    await new Promise(r => setTimeout(r, 1500)); // wait before retry
+                    await new Promise(r => setTimeout(r, 2000)); // wait before retry
                 }
             }
         }
