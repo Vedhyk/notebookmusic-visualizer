@@ -217,20 +217,37 @@ export default function App() {
     const handleGenerateBg = useCallback(async (prompt: string) => {
         setIsGeneratingBg(true);
         showNotification('Generating AI Background...', 'info');
-        try {
-            const url = `https://image.pollinations.ai/prompt/${encodeURIComponent(prompt)}?width=1920&height=1080&nologo=true`;
-            const response = await fetch(url);
-            if (!response.ok) throw new Error('Failed to fetch image');
-            const blob = await response.blob();
-            const file = new File([blob], `ai-bg-${Date.now()}.jpg`, { type: blob.type });
-            saveBgFile(file);
-            showNotification('AI Background applied!', 'success');
-        } catch (e: any) {
-            console.error('AI BG Error:', e);
-            showNotification('Failed to generate background', 'error');
-        } finally {
-            setIsGeneratingBg(false);
+        let retries = 2;
+        let success = false;
+        
+        while (retries >= 0 && !success) {
+            try {
+                const seed = Math.floor(Math.random() * 10000000);
+                const url = `https://image.pollinations.ai/prompt/${encodeURIComponent(prompt)}?width=1920&height=1080&nologo=true&seed=${seed}`;
+                const response = await fetch(url, { cache: 'no-store' });
+                
+                if (!response.ok) throw new Error(`HTTP error! status: ${response.status}`);
+                
+                const blob = await response.blob();
+                if (blob.type.includes('text/html') || blob.size < 1000) {
+                    throw new Error('Received invalid image data from Pollinations');
+                }
+                
+                const file = new File([blob], `ai-bg-${Date.now()}.jpg`, { type: blob.type });
+                saveBgFile(file);
+                showNotification('AI Background applied!', 'success');
+                success = true;
+            } catch (e: any) {
+                console.error(`AI BG Error (retries left: ${retries}):`, e);
+                retries--;
+                if (retries < 0) {
+                    showNotification('Failed to generate background. Please try another prompt.', 'error');
+                } else {
+                    await new Promise(r => setTimeout(r, 1500)); // wait before retry
+                }
+            }
         }
+        setIsGeneratingBg(false);
     }, [saveBgFile, showNotification]);
 
     const playTrack = useCallback(async (index: number) => {
